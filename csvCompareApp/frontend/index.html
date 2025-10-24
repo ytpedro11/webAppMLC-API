@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CSV Comparison Tool</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 40px;
+      background-color: #f8fafc;
+      color: #111827;
+    }
+    h1 {
+      color: #1d4ed8;
+    }
+    .box {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 25px;
+      background-color: #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+      font-weight: 600;
+    }
+    input[type="file"], select, button {
+      margin-top: 6px;
+      padding: 6px 8px;
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+    }
+    button {
+      background-color: #2563eb;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    button:hover {
+      background-color: #1e40af;
+    }
+    #status {
+      margin-top: 20px;
+      font-weight: bold;
+    }
+    select[multiple] {
+      height: 120px;
+    }
+  </style>
+</head>
+<body>
+  <h1>CSV Comparison Tool</h1>
+
+  <!-- FILE 1 -->
+  <div class="box">
+    <h2>File 1</h2>
+    <label>Select CSV File 1:</label>
+    <input type="file" id="file1" accept=".csv" onchange="autoLoadColumns(1)">
+
+    <label>File Type:</label>
+    <select id="type1">
+      <option value="">Select Type</option>
+      <option value="MLC">MLC</option>
+      <option value="ASCAP">ASCAP</option>
+      <option value="BMI">BMI</option>
+    </select>
+
+    <label>Column to Compare:</label>
+    <select id="col1"></select>
+
+    <label>Columns to Include in Output (multi-select):</label>
+    <select id="display_col1" multiple></select>
+  </div>
+
+  <!-- FILE 2 -->
+  <div class="box">
+    <h2>File 2</h2>
+    <label>Select CSV File 2:</label>
+    <input type="file" id="file2" accept=".csv" onchange="autoLoadColumns(2)">
+
+    <label>File Type:</label>
+    <select id="type2">
+      <option value="">Select Type</option>
+      <option value="MLC">MLC</option>
+      <option value="ASCAP">ASCAP</option>
+      <option value="BMI">BMI</option>
+    </select>
+
+    <label>Column to Compare:</label>
+    <select id="col2"></select>
+
+    <label>Columns to Include in Output (multi-select):</label>
+    <select id="display_col2" multiple></select>
+  </div>
+
+  <button onclick="compare()">🔍 Compare Files</button>
+
+  <p id="status"></p>
+
+<script>
+  const backend = "http://127.0.0.1:8000";
+  let latestDownloadPath = null; // Store the path of the generated CSV
+
+  async function autoLoadColumns(n) {
+    const fileInput = document.getElementById(`file${n}`);
+    const compareSelect = document.getElementById(`col${n}`);
+    const displaySelect = document.getElementById(`display_col${n}`);
+
+    if (!fileInput.files.length) return;
+
+    const formData = new FormData();
+    formData.append("file", fileInput.files[0]);
+    compareSelect.innerHTML = "<option>Loading...</option>";
+    displaySelect.innerHTML = "<option>Loading...</option>";
+
+    try {
+      const res = await fetch(`${backend}/columns/`, { method: "POST", body: formData });
+      const data = await res.json();
+
+      compareSelect.innerHTML = "";
+      displaySelect.innerHTML = "";
+      data.columns.forEach(col => {
+        const opt1 = document.createElement("option");
+        opt1.text = col;
+        opt1.value = col;
+        compareSelect.add(opt1);
+
+        const opt2 = document.createElement("option");
+        opt2.text = col;
+        opt2.value = col;
+        displaySelect.add(opt2);
+      });
+    } catch (err) {
+      console.error(err);
+      alert("⚠️ Failed to load columns. Check your FastAPI server.");
+    }
+  }
+
+async function compare() {
+  const file1 = document.getElementById("file1").files[0];
+  const file2 = document.getElementById("file2").files[0];
+  const type1 = document.getElementById("type1").value;
+  const type2 = document.getElementById("type2").value;
+  const col1 = document.getElementById("col1").value;
+  const col2 = document.getElementById("col2").value;
+  const display_col1 = Array.from(document.getElementById("display_col1").selectedOptions).map(o => o.value);
+  const display_col2 = Array.from(document.getElementById("display_col2").selectedOptions).map(o => o.value);
+
+  if (!file1 || !file2 || !col1 || !col2 || !type1 || !type2) {
+    alert("Please upload both files, select file types, and choose columns.");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("file1", file1);
+  formData.append("file2", file2);
+  formData.append("type1", type1);
+  formData.append("type2", type2);
+  formData.append("col1", col1);
+  formData.append("col2", col2);
+  formData.append("display_col1", display_col1.join(","));
+  formData.append("display_col2", display_col2.join(","));
+
+  document.getElementById("status").innerText = "⏳ Comparing files... Please wait.";
+
+  try {
+    const res = await fetch(`${backend}/compare/`, { method: "POST", body: formData });
+    if (!res.ok) {
+      const text = await res.text();
+      console.error("Backend error:", text);
+      throw new Error("Comparison failed.");
+    }
+    const data = await res.json();
+    latestDownloadPath = data.download_path;
+
+    // 🟦 Show file info at the top
+    document.getElementById("status").innerHTML = `
+      ✅ <span style='color:green'>Comparison complete!</span><br>
+      📄 <b>${data.file1_info.name}</b> → ${data.file1_info.rows} rows, ${data.file1_info.cols} columns<br>
+      📄 <b>${data.file2_info.name}</b> → ${data.file2_info.rows} rows, ${data.file2_info.cols} columns<br><br>
+      <button onclick="downloadCSV()" style="margin-top:6px;padding:6px 12px;border:none;background:#2563eb;color:white;border-radius:6px;cursor:pointer;">⬇️ Download Full CSV</button>
+    `;
+
+    // Render all results (no head limit now)
+    renderThreeTables(data.columns, data.only_file1, data.only_file2, data.both);
+  } catch (err) {
+    console.error(err);
+    document.getElementById("status").innerHTML =
+      "❌ <span style='color:red'>Error during comparison. Check console.</span>";
+  }
+}
+
+
+  // Download full CSV from backend
+  function downloadCSV() {
+    if (!latestDownloadPath) return alert("No CSV available to download yet.");
+    const filename = latestDownloadPath.split("/").pop();
+    window.open(`${backend}/download/${filename}`, "_blank");
+  }
+
+  // Render the 3 sections
+  function renderThreeTables(columns, only1, only2, both) {
+    const container = document.getElementById("preview");
+    container.innerHTML = "";
+
+    const section = (title, data, color) => {
+      const box = document.createElement("div");
+      box.style.marginBottom = "40px";
+      box.innerHTML = `<h2 style="color:${color}">${title} (${data.length})</h2>`;
+      box.appendChild(renderTable(columns, data));
+      return box;
+    };
+
+    container.appendChild(section("🟦 Only in File 1", only1, "#1d4ed8"));
+    container.appendChild(section("🟩 Only in File 2", only2, "#15803d"));
+    container.appendChild(section("🟨 In Both Files", both, "#b45309"));
+  }
+
+  // Render a table
+  function renderTable(columns, rows) {
+    if (!rows.length) {
+      const msg = document.createElement("p");
+      msg.textContent = "No entries found.";
+      return msg;
+    }
+
+    const table = document.createElement("table");
+    table.style.width = "100%";
+    table.style.borderCollapse = "collapse";
+    table.style.marginTop = "10px";
+
+    const thead = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    columns.forEach(col => {
+      const th = document.createElement("th");
+      th.textContent = col;
+      th.style.border = "1px solid #ddd";
+      th.style.background = "#2563eb";
+      th.style.color = "white";
+      th.style.padding = "6px";
+      th.style.fontSize = "13px";
+      headerRow.appendChild(th);
+    });
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    rows.forEach(row => {
+      const tr = document.createElement("tr");
+      columns.forEach(col => {
+        const td = document.createElement("td");
+        td.textContent = row[col] ?? "";
+        td.style.border = "1px solid #ddd";
+        td.style.padding = "6px";
+        td.style.fontSize = "13px";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+
+    const wrapper = document.createElement("div");
+    wrapper.style.overflowX = "auto";
+    wrapper.style.maxHeight = "350px";
+    wrapper.style.border = "1px solid #ccc";
+    wrapper.appendChild(table);
+    return wrapper;
+  }
+</script>
+    <p id="status"></p>
+    <div id="preview"></div>
+
+</body>
+</html>
