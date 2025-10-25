@@ -84,41 +84,136 @@
   <body>
     <h1>CSV Comparison Tool</h1>
 
-    <!-- File 1 -->
-    <div class="box">
-      <h2>File 1</h2>
-      <label>Select CSV File 1:</label>
-      <input
-        type="file"
-        id="file1"
-        accept=".csv"
-        onchange="autoLoadColumns(1)"
-      />
-      <label>File Type:</label>
-      <select id="type1">
-        <option value="">Select Type</option>
-        <option value="MLC">MLC</option>
-        <option value="ASCAP">ASCAP</option>
-        <option value="BMI">BMI</option>
-      </select>
+<!-- File 1 -->
+<div class="box">
+  <h2>File 1</h2>
 
-      <label>Column to Compare:</label>
-      <select id="col1"></select>
+  <!-- Step 1: Choose upload or generate -->
+  <label>Choose Option:</label>
+  <select id="file1-option" onchange="handleFileOption(1)">
+    <option value="">-- Select --</option>
+    <option value="upload">Upload CSV</option>
+    <option value="generate">Generate CSV</option>
+  </select>
 
-      <label>Columns to Include in Output (click to select):</label>
-      <div id="display_col1_container" class="checkbox-list"></div>
+  <!-- Step 2: Upload CSV -->
+  <div id="file1-upload-section" style="display:none; margin-top:10px;">
+    <label>Select CSV File 1:</label>
+    <input
+      type="file"
+      id="file1"
+      accept=".csv"
+      onchange="autoLoadColumns(1)"
+    />
+
+    <div id="file1-column-choice" style="margin-top:10px;">
+      <label>Choose column for comparison:</label><br />
+      <input type="radio" id="file1-writer" name="file1-column" value="writerName" />
+      <label for="file1-writer">Writer Name</label><br />
+      <input type="radio" id="file1-ipi" name="file1-column" value="ipiNumber" />
+      <label for="file1-ipi">IPI Number</label>
     </div>
+  </div>
+
+  <!-- Step 3: Generate CSV Option -->
+  <div id="file1-generate-section" style="display:none; margin-top:10px;">
+    <p>🛠 You selected "Generate CSV".</p>
+
+    <div id="file1-generate-column-choice" style="margin-top:10px;">
+      <label>Choose base for generation:</label><br />
+      <input type="radio" id="file1-gen-writer" name="file1-generate-column" value="writerName" />
+      <label for="file1-gen-writer">Writer Name</label><br />
+      <input type="radio" id="file1-gen-ipi" name="file1-generate-column" value="ipiNumber" />
+      <label for="file1-gen-ipi">IPI Number</label>
+    </div>
+
+    <input id="file1-gen-value" type="text"
+           placeholder="Enter Writer Name or IPI"
+           style="width:100%; margin-top:10px; padding:6px;" />
+
+    <button class="generate-btn" onclick="generateCsv(1)"
+            style="width:100%; margin-top:10px; background-color:#2563eb;
+                   color:white; border:none; border-radius:6px; font-weight:bold; cursor:pointer;">
+      🪶 Generate CSV
+    </button>
+
+    <div id="file1-generate-status" style="margin-top:10px;"></div>
+  </div>
+
+  <!-- Step 4: Rest of your existing UI -->
+  <label>File Type:</label>
+  <select id="type1">
+    <option value="">Select Type</option>
+    <option value="MLC">MLC</option>
+    <option value="ASCAP">ASCAP</option>
+    <option value="BMI">BMI</option>
+  </select>
+
+  <label>Column to Compare:</label>
+  <select id="col1"></select>
+
+  <label>Columns to Include in Output (click to select):</label>
+  <div id="display_col1_container" class="checkbox-list"></div>
+</div>
+
 
     <!-- File 2 -->
     <div class="box">
       <h2>File 2</h2>
-      <label>Select CSV File 2:</label>
-      <input
-        type="file"
-        id="file2"
-        accept=".csv"
-        onchange="autoLoadColumns(2)"
-      />
+
+      <!-- Step 1: Choose upload or generate -->
+      <label>Choose Option:</label>
+      <select id="file2-option" onchange="handleFileOption(2)">
+        <option value="">-- Select --</option>
+        <option value="upload">Upload CSV</option>
+        <option value="generate">Generate CSV</option>
+      </select>
+
+      <!-- Step 2: Upload CSV -->
+      <div id="file2-upload-section" style="display:none; margin-top:10px;">
+        <label>Select CSV File 2:</label>
+        <input
+          type="file"
+          id="file2"
+          accept=".csv"
+          onchange="autoLoadColumns(2)"
+        />
+
+        <div id="file2-column-choice" style="margin-top:10px;">
+          <label>Choose column for comparison:</label><br />
+          <input type="radio" id="file2-writer" name="file2-column" value="writerName" />
+          <label for="file2-writer">Writer Name</label><br />
+          <input type="radio" id="file2-ipi" name="file2-column" value="ipiNumber" />
+          <label for="file2-ipi">IPI Number</label>
+        </div>
+      </div>
+
+      <!-- Step 3: Generate CSV Option -->
+      <div id="file2-generate-section" style="display:none; margin-top:10px;">
+        <p>🛠 You selected "Generate CSV".</p>
+
+        <div id="file2-generate-column-choice" style="margin-top:10px;">
+          <label>Choose base for generation:</label><br />
+          <input type="radio" id="file2-gen-writer" name="file2-generate-column" value="writerName" />
+          <label for="file2-gen-writer">Writer Name</label><br />
+          <input type="radio" id="file2-gen-ipi" name="file2-generate-column" value="ipiNumber" />
+          <label for="file2-gen-ipi">IPI Number</label>
+        </div>
+
+        <input id="file2-gen-value" type="text"
+              placeholder="Enter Writer Name or IPI"
+              style="width:100%; margin-top:10px; padding:6px;" />
+
+        <button class="generate-btn" onclick="generateCsv(2)"
+                style="width:100%; margin-top:10px; background-color:#2563eb; color:white;
+                      border:none; border-radius:6px; font-weight:bold; cursor:pointer;">
+          🪶 Generate CSV
+        </button>
+
+        <div id="file2-generate-status" style="margin-top:10px;"></div>
+      </div>
+
+      <!-- Step 4: Existing UI -->
       <label>File Type:</label>
       <select id="type2">
         <option value="">Select Type</option>
@@ -134,11 +229,97 @@
       <div id="display_col2_container" class="checkbox-list"></div>
     </div>
 
+    <script>
+      // toggle between upload/generate
+      function handleFileOption(n) {
+        const option = document.getElementById(`file${n}-option`).value;
+        const uploadSection = document.getElementById(`file${n}-upload-section`);
+        const generateSection = document.getElementById(`file${n}-generate-section`);
+
+        uploadSection.style.display = option === "upload" ? "block" : "none";
+        generateSection.style.display = option === "generate" ? "block" : "none";
+      }
+
+      // Show/hide Fetch box
+      const fetchBox = document.getElementById("fetchBox"); // 👈 new
+        window.currentGenerateTarget = n; // 👈 new (global var to track which file)
+
+        if (option === "upload") {
+          uploadSection.style.display = "block";
+          generateSection.style.display = "none";
+          fetchBox.style.display = "none"; // hide Fetch box
+          currentGenerateTarget = null;
+        } else if (option === "generate") {
+          uploadSection.style.display = "none";
+          generateSection.style.display = "block";
+          fetchBox.style.display = "block"; // 👈 show Fetch box
+          fetchBox.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else {
+          uploadSection.style.display = "none";
+          generateSection.style.display = "none";
+          fetchBox.style.display = "none";
+          currentGenerateTarget = null;
+        }
+
+      // generate CSV from MLC API and auto-load it
+      async function generateCsv(n) {
+        const baseType = document.querySelector(`input[name="file${n}-generate-column"]:checked`);
+        const value = document.getElementById(`file${n}-gen-value`).value.trim();
+        const statusEl = document.getElementById(`file${n}-generate-status`);
+
+        if (!baseType || !value) {
+          alert("Please select whether to search by Writer Name or IPI and enter a value.");
+          return;
+        }
+
+        const formData = new FormData();
+        if (baseType.value === "writerName") formData.append("writerFullNames", value);
+        else formData.append("writerNameNumbers", value);
+
+        statusEl.innerHTML = "⏳ Generating CSV from MLC API...";
+
+        try {
+          const res = await fetch(`${backend}/fetch/`, { method: "POST", body: formData });
+          const data = await res.json();
+
+          if (!res.ok) throw new Error(data.error || "Request failed");
+
+          // ✅ Download CSV blob
+          const resp = await fetch(`${backend}${data.download_path}`);
+          const blob = await resp.blob();
+          const filename = data.download_path.split("/").pop();
+
+          // ✅ Inject into File input (so compare logic works)
+          const fileInput = document.getElementById(`file${n}`);
+          const dt = new DataTransfer();
+          dt.items.add(new File([blob], filename, { type: "text/csv" }));
+          fileInput.files = dt.files;
+
+          // ✅ Auto-load columns for comparison
+          await autoLoadColumns(n);
+
+          // ✅ Update status
+          statusEl.innerHTML = `
+            ✅ CSV created with ${data.total_rows} rows<br>
+            📥 Injected <b>${filename}</b> into File ${n} and loaded its columns.<br>
+            <button onclick="window.open('${backend}${data.download_path}', '_blank')"
+                    style="margin-top:8px;padding:6px 12px;background:#2563eb;color:white;border:none;border-radius:6px;cursor:pointer;">
+              ⬇️ Download CSV
+            </button>
+          `;
+        } catch (err) {
+          statusEl.innerHTML = `❌ Error: ${err.message}`;
+        }
+      }
+
+    </script>
+
     <button onclick="compare()">🔍 Compare Files</button>
 
     <p id="status"></p>
     <div id="preview"></div>
-    <div class="box">
+    <!-- Hidden by default, shown when "Generate CSV" is chosen -->
+    <div id="fetchBox" class="box" style="display: none">
       <h2>Fetch MLC Data</h2>
 
       <label for="searchType"><strong>Search Type:</strong></label>
@@ -206,7 +387,8 @@
 
           if (!res.ok) throw new Error(data.error || "Request failed");
 
-          let tableHTML = `
+          // Build preview table
+          const tableHTML = `
       <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
         <thead><tr>${data.columns
           .map((c) => `<th>${c}</th>`)
@@ -225,15 +407,43 @@
       </table>
     `;
 
+          // Show status and preview
           statusEl.innerHTML = `
       ✅ ${data.message}<br>
       <button onclick="window.open('${backend}${data.download_path}', '_blank')"
               style="margin-top:8px;padding:6px 12px;background:#2563eb;color:white;border:none;border-radius:6px;cursor:pointer;">
-        ⬇️ Download CSV
+        ⬇️ Download Full CSV (${data.total_rows} rows)
       </button>
-      <br><br><strong>Preview (first 50 rows):</strong><br>
+      <br><br><strong>Preview (first ${data.data.length} rows):</strong><br>
       <div style="overflow-x:auto;max-height:400px;">${tableHTML}</div>
     `;
+
+          // 🔽 STEP 3 — Auto-inject the generated CSV into File 1 or File 2
+          if (window.currentGenerateTarget) {
+            const filename = data.download_path.split("/").pop();
+
+            // Fetch the CSV blob from backend
+            const resp = await fetch(`${backend}${data.download_path}`);
+            const blob = await resp.blob();
+
+            // Create a File object and assign it to the correct input
+            const file = new File([blob], filename, { type: "text/csv" });
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            const fileInput = document.getElementById(
+              `file${currentGenerateTarget}`
+            );
+            fileInput.files = dt.files;
+
+            // Auto-load its columns (your existing function)
+            await autoLoadColumns(currentGenerateTarget);
+
+            // Add a small confirmation note
+            statusEl.insertAdjacentHTML(
+              "afterbegin",
+              `📥 Injected <b>${filename}</b> into File ${currentGenerateTarget} and loaded its columns.<br>`
+            );
+          }
         } catch (err) {
           statusEl.innerHTML = `❌ Error: ${err.message}`;
         }

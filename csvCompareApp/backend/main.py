@@ -377,11 +377,15 @@ async def fetch_and_convert(
         df = df.sort_values(by='title', ascending=True).fillna("")
         df.to_csv(out_path, index=False, encoding='utf-8-sig')
 
-        # ---------------- Step 4: Preview + Download link ----------------
-        preview = df.head(50).to_dict(orient="records")
+        # Step 4 - Return preview + include full count
+        total_rows = len(df)
+        preview_limit = 50
+        preview = df.fillna("").head(preview_limit).to_dict(orient="records")
 
         return {
-            "message": f"✅ CSV created with {len(df)} rows (search by {search_field})",
+            "message": f"✅ CSV created with {total_rows} rows",
+            "total_rows": total_rows,
+            "preview_limit": preview_limit,
             "download_path": f"/download/{out_name}",
             "columns": list(df.columns),
             "data": preview
@@ -390,7 +394,7 @@ async def fetch_and_convert(
     except Exception as e:
         return JSONResponse({"error": f"Fetch failed: {e}"}, status_code=400)
 
-@app.post("/fetch/counts/")
+@app.post("/fetch/counts/") #for the comparison ipi number vs name
 async def fetch_counts(
     writerNameNumbers: str = Form(""),
     writerFullNames: str = Form("")
