@@ -89,6 +89,23 @@ async def compare(
         df2c = df2.copy()
         df1c["_key"] = df1_key
         df2c["_key"] = df2_key
+        
+        set1 = set(df1_key)
+        set2 = set(df2_key)
+        both = set1 & set2
+        file1_name = file1.filename
+        file2_name = file2.filename
+        
+        # ✅ Print total row count
+        rows_file1 = len(df1)
+        rows_file2 = len(df2)
+        print(f"📄 {file1_name} has {rows_file1} total rows")
+        print(f"📄 {file2_name} has {rows_file2} total rows")
+        print(f"📘 {file1_name} has {len(set1)} unique values in '{col1}'")
+        print(f"📗 {file2_name} has {len(set2)} unique values in '{col2}'")
+        print(f"📗 total has {rows_file1 + rows_file2}")
+        print(f"🤝 {len(both)} values appear in both files")
+
 
         # Determine which display columns to include
         sel1 = [c for c in (display_col1.split(",") if display_col1 else []) if c in df1c.columns]
@@ -160,10 +177,90 @@ async def compare(
         return {
             "columns": columns,
             "data": data_records,
-            "download_path": f"/download/{out_name}"
+            "download_path": f"/download/{out_name}",
+            "file1_unique_count": len(set1),
+            "file2_unique_count": len(set2),
+            "both_count": len(both),
         }
     except Exception as e:
         return JSONResponse({"error": f"Comparison failed: {e}"}, status_code=400)
+
+# @app.post("/compare/")
+# async def compare(
+#     file1: UploadFile = File(...),
+#     file2: UploadFile = File(...),
+#     type1: str = Form(...),
+#     type2: str = Form(...),
+#     col1: str = Form(...),
+#     col2: str = Form(...),
+#     display_col1: Optional[str] = Form(""),
+#     display_col2: Optional[str] = Form(""),
+# ):
+#     """
+#     Compare two CSVs on selected columns.
+#     Returns:
+#       • Counts of only_in_1 / only_in_2 / in_both
+#       • Preview tables for each (max 50 rows)
+#       • Full downloadable CSV with category column
+#     """
+#     try:
+#         df1 = _read_csv_upload(file1)
+#         df2 = _read_csv_upload(file2)
+
+#         # Validate chosen columns exist
+#         if col1 not in df1.columns:
+#             return JSONResponse({"error": f"'{col1}' not found in File 1"}, status_code=400)
+#         if col2 not in df2.columns:
+#             return JSONResponse({"error": f"'{col2}' not found in File 2"}, status_code=400)
+
+#         # Normalize keys
+#         df1["_key"] = _normalize_series(df1[col1])
+#         df2["_key"] = _normalize_series(df2[col2])
+
+#         # Compute key sets
+#         keys1, keys2 = set(df1["_key"]), set(df2["_key"])
+#         only_in_1_keys = keys1 - keys2
+#         only_in_2_keys = keys2 - keys1
+#         in_both_keys = keys1 & keys2
+
+#         # Split into groups
+#         df_only1 = df1[df1["_key"].isin(only_in_1_keys)].copy()
+#         df_only2 = df2[df2["_key"].isin(only_in_2_keys)].copy()
+#         df_both = df1[df1["_key"].isin(in_both_keys)].copy()
+
+#         # Add category
+#         df_only1["Category"] = f"Only in {type1}"
+#         df_only2["Category"] = f"Only in {type2}"
+#         df_both["Category"] = "In Both"
+
+#         # Merge for full CSV
+#         merged_all = pd.concat([df_only1, df_only2, df_both], ignore_index=True)
+
+#         # Save full CSV
+#         ts = time.strftime("%Y%m%d-%H%M%S")
+#         out_name = f"compare_{type1}_{type2}_{ts}.csv"
+#         out_path = os.path.join(GENERATED_DIR, out_name)
+#         merged_all.to_csv(out_path, index=False, encoding="utf-8-sig")
+
+#         # Function for limited preview
+#         def preview(df):
+#             return df.fillna("").head(50).to_dict(orient="records")
+
+#         return {
+#             "message": f"✅ Comparison complete — CSV saved as {out_name}",
+#             "download_path": f"/download/{out_name}",
+#             "only_in_1_count": len(df_only1),
+#             "only_in_2_count": len(df_only2),
+#             "in_both_count": len(df_both),
+#             "columns": list(df1.columns),
+#             "only_in_1": preview(df_only1),
+#             "only_in_2": preview(df_only2),
+#             "in_both": preview(df_both),
+#         }
+
+#     except Exception as e:
+#         return JSONResponse({"error": f"Comparison failed: {e}"}, status_code=400)
+
 
 @app.get("/download/{filename}")
 async def download(filename: str):
@@ -480,84 +577,84 @@ async def fetch_diff(
         return JSONResponse({"error": f"Diff comparison failed: {e}"}, status_code=400)
 
 
-@app.post("/fetch/fullcompare/")
-async def fetch_fullcompare(
-    writerNameNumbers: str = Form(...),
-    writerFullNames: str = Form(...)
-):
-    """
-    Run both MLC fetches (by IPI and by Name), generate CSVs,
-    then return total counts and differences between them.
-    """
-    try:
-        # 1️⃣ Probe IPI count
-        probe_url = f"{BASE_URL}?page=0&size=1"
-        body_ipi = {"writerNameNumbers": writerNameNumbers}
-        probe_ipi = requests.post(probe_url, headers=HEADERS, json=body_ipi)
-        total_ipi = probe_ipi.json().get("totalElements", 0)
+# @app.post("/fetch/fullcompare/")
+# async def fetch_fullcompare(
+#     writerNameNumbers: str = Form(...),
+#     writerFullNames: str = Form(...)
+# ):
+#     """
+#     Run both MLC fetches (by IPI and by Name), generate CSVs,
+#     then return total counts and differences between them.
+#     """
+#     try:
+#         # 1️⃣ Probe IPI count
+#         probe_url = f"{BASE_URL}?page=0&size=1"
+#         body_ipi = {"writerNameNumbers": writerNameNumbers}
+#         probe_ipi = requests.post(probe_url, headers=HEADERS, json=body_ipi)
+#         total_ipi = probe_ipi.json().get("totalElements", 0)
 
-        # 2️⃣ Probe Name count
-        body_name = {"writerFullNames": writerFullNames}
-        probe_name = requests.post(probe_url, headers=HEADERS, json=body_name)
-        total_name = probe_name.json().get("totalElements", 0)
+#         # 2️⃣ Probe Name count
+#         body_name = {"writerFullNames": writerFullNames}
+#         probe_name = requests.post(probe_url, headers=HEADERS, json=body_name)
+#         total_name = probe_name.json().get("totalElements", 0)
 
-        # 3️⃣ Fetch full results for both
-        def fetch_all(body, total):
-            full_url = f"{BASE_URL}?page=0&size={total}"
-            resp = requests.post(full_url, headers=HEADERS, json=body)
-            if resp.status_code == 200:
-                return resp.json().get("content", [])
-            return []
+#         # 3️⃣ Fetch full results for both
+#         def fetch_all(body, total):
+#             full_url = f"{BASE_URL}?page=0&size={total}"
+#             resp = requests.post(full_url, headers=HEADERS, json=body)
+#             if resp.status_code == 200:
+#                 return resp.json().get("content", [])
+#             return []
 
-        works_ipi = fetch_all(body_ipi, total_ipi)
-        works_name = fetch_all(body_name, total_name)
+#         works_ipi = fetch_all(body_ipi, total_ipi)
+#         works_name = fetch_all(body_name, total_name)
 
-        # 4️⃣ Save CSVs
-        ipi_csv = f"mlc_{writerNameNumbers}.csv"
-        name_csv = f"mlc_{writerFullNames}.csv"
-        ipi_path = os.path.join(GENERATED_DIR, ipi_csv)
-        name_path = os.path.join(GENERATED_DIR, name_csv)
+#         # 4️⃣ Save CSVs
+#         ipi_csv = f"mlc_{writerNameNumbers}.csv"
+#         name_csv = f"mlc_{writerFullNames}.csv"
+#         ipi_path = os.path.join(GENERATED_DIR, ipi_csv)
+#         name_path = os.path.join(GENERATED_DIR, name_csv)
 
-        def flatten(works):
-            rows = []
-            for s in works:
-                rows.append({
-                    "id": s.get("id"),
-                    "title": s.get("title"),
-                    "song_code": s.get("songCode"),
-                    "is_complete": s.get("isComplete"),
-                    "last_updated": s.get("lastUpdated")
-                })
-            return pd.DataFrame(rows).fillna("")
+#         def flatten(works):
+#             rows = []
+#             for s in works:
+#                 rows.append({
+#                     "id": s.get("id"),
+#                     "title": s.get("title"),
+#                     "song_code": s.get("songCode"),
+#                     "is_complete": s.get("isComplete"),
+#                     "last_updated": s.get("lastUpdated")
+#                 })
+#             return pd.DataFrame(rows).fillna("")
 
-        df_ipi = flatten(works_ipi)
-        df_name = flatten(works_name)
-        df_ipi.to_csv(ipi_path, index=False, encoding="utf-8-sig")
-        df_name.to_csv(name_path, index=False, encoding="utf-8-sig")
+#         df_ipi = flatten(works_ipi)
+#         df_name = flatten(works_name)
+#         df_ipi.to_csv(ipi_path, index=False, encoding="utf-8-sig")
+#         df_name.to_csv(name_path, index=False, encoding="utf-8-sig")
 
-        # 5️⃣ Compare differences
-        ipi_values = set(df_ipi["song_code"])
-        name_values = set(df_name["song_code"])
-        only_in_ipi = sorted(list(ipi_values - name_values))
-        only_in_name = sorted(list(name_values - ipi_values))
-        in_both = sorted(list(ipi_values & name_values))
+#         # 5️⃣ Compare differences
+#         ipi_values = set(df_ipi["song_code"])
+#         name_values = set(df_name["song_code"])
+#         only_in_ipi = sorted(list(ipi_values - name_values))
+#         only_in_name = sorted(list(name_values - ipi_values))
+#         in_both = sorted(list(ipi_values & name_values))
 
-        return {
-            "writerNameNumbers": writerNameNumbers,
-            "writerFullNames": writerFullNames,
-            "total_ipi": total_ipi,
-            "total_name": total_name,
-            "in_both_count": len(in_both),
-            "only_in_ipi_count": len(only_in_ipi),
-            "only_in_name_count": len(only_in_name),
-            "only_in_ipi": only_in_ipi[:50],
-            "only_in_name": only_in_name[:50],
-            "ipi_csv": ipi_csv,
-            "name_csv": name_csv
-        }
+#         return {
+#             "writerNameNumbers": writerNameNumbers,
+#             "writerFullNames": writerFullNames,
+#             "total_ipi": total_ipi,
+#             "total_name": total_name,
+#             "in_both_count": len(in_both),
+#             "only_in_ipi_count": len(only_in_ipi),
+#             "only_in_name_count": len(only_in_name),
+#             "only_in_ipi": only_in_ipi[:50],
+#             "only_in_name": only_in_name[:50],
+#             "ipi_csv": ipi_csv,
+#             "name_csv": name_csv
+#         }
 
-    except Exception as e:
-        return JSONResponse({"error": f"Full comparison failed: {e}"}, status_code=400)
+#     except Exception as e:
+#         return JSONResponse({"error": f"Full comparison failed: {e}"}, status_code=400)
 
 
 @app.post("/fetch/fullcompare/")
