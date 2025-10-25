@@ -140,25 +140,40 @@ async function fetchMLC() {
   const formData = new FormData();
   formData.append("writerNameNumbers", ipi);
 
-  document.getElementById("fetchStatus").innerText = "⏳ Fetching data...";
+  const statusEl = document.getElementById("fetchStatus");
+  statusEl.innerText = "⏳ Fetching data...";
 
   try {
     const res = await fetch(`${backend}/fetch/`, { method: "POST", body: formData });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Request failed");
 
-    document.getElementById("fetchStatus").innerHTML = `
+    // Render preview table
+    let tableHTML = `
+      <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+        <thead><tr>${data.columns.map(c => `<th>${c}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${data.data.map(row => `
+            <tr>${data.columns.map(c => `<td>${row[c] ?? ""}</td>`).join("")}</tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+
+    statusEl.innerHTML = `
       ✅ ${data.message}<br>
-      <button onclick="window.open('${backend}${data.download_path}', '_blank')" 
+      <button onclick="window.open('${backend}${data.download_path}', '_blank')"
               style="margin-top:8px;padding:6px 12px;background:#2563eb;color:white;border:none;border-radius:6px;cursor:pointer;">
         ⬇️ Download CSV
       </button>
+      <br><br><strong>Preview (first 50 rows):</strong><br>${tableHTML}
     `;
   } catch (err) {
-    document.getElementById("fetchStatus").innerHTML = `❌ Error: ${err.message}`;
+    statusEl.innerHTML = `❌ Error: ${err.message}`;
   }
 }
 </script>
+
 
   <script>
     const backend = "http://127.0.0.1:8000";
