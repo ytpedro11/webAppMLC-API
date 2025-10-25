@@ -270,17 +270,28 @@ def _flatten_to_csv(works, output_file):
 
 
 @app.post("/fetch/")
-async def fetch_and_convert(writerNameNumbers: str = Form(...)):
+async def fetch_and_convert(
+    writerNameNumbers: str = Form(""),
+    writerFullNames: str = Form("")
+):
     """
-    Step 1: Get totalElements from initial call
-    Step 2: Fetch all results using that number
-    Step 3: Flatten JSON → CSV
-    Step 4: Return preview + download link
+    Fetch works from MLC API by either writerNameNumbers (IPI) or writerFullNames (writer name).
+    Returns: CSV file + preview of first 50 rows.
     """
     try:
-        # Step 1 - Get total elements
+        # ---------------- Detect search type ----------------
+        if writerNameNumbers.strip():
+            search_field = "writerNameNumbers"
+            search_value = writerNameNumbers.strip()
+        elif writerFullNames.strip():
+            search_field = "writerFullNames"
+            search_value = writerFullNames.strip()
+        else:
+            return JSONResponse({"error": "Please provide either a writer IPI or a writer full name."}, status_code=400)
+
+        # ---------------- Step 1: Probe for totalElements ----------------
         probe_url = f"{BASE_URL}?page=0&size=1"
-        body = {"writerNameNumbers": writerNameNumbers}
+        body = {search_field: search_value}
         probe = requests.post(probe_url, headers=HEADERS, json=body)
         if probe.status_code != 200:
             return JSONResponse({"error": f"API probe failed: {probe.text}"}, status_code=400)
@@ -288,9 +299,9 @@ async def fetch_and_convert(writerNameNumbers: str = Form(...)):
         data_probe = probe.json()
         total_elements = data_probe.get("totalElements", 0)
         if total_elements == 0:
-            return JSONResponse({"error": f"No works found for {writerNameNumbers}"}, status_code=404)
+            return JSONResponse({"error": f"No works found for {search_field}: {search_value}"}, status_code=404)
 
-        # Step 2 - Fetch all results
+        # ---------------- Step 2: Fetch all results ----------------
         full_url = f"{BASE_URL}?page=0&size={total_elements}"
         full_resp = requests.post(full_url, headers=HEADERS, json=body)
         if full_resp.status_code != 200:
@@ -300,8 +311,8 @@ async def fetch_and_convert(writerNameNumbers: str = Form(...)):
         if not works:
             return JSONResponse({"error": "Empty content returned"}, status_code=404)
 
-        # Step 3 - Flatten + Save CSV
-        out_name = f"mlc_{writerNameNumbers}.csv"
+        # ---------------- Step 3: Flatten + Save CSV ----------------
+        out_name = f"mlc_{search_value.replace(' ', '_')}.csv"
         out_path = os.path.join(GENERATED_DIR, out_name)
         flattened_rows = []
 
@@ -363,15 +374,14 @@ async def fetch_and_convert(writerNameNumbers: str = Form(...)):
             flattened_rows.append(row)
 
         df = pd.DataFrame(flattened_rows)
-        df = df.sort_values(by='title', ascending=True)
-        df = df.fillna("")  # ✅ ensure no NaN
+        df = df.sort_values(by='title', ascending=True).fillna("")
         df.to_csv(out_path, index=False, encoding='utf-8-sig')
 
-        # Step 4 - Return preview (limit first 50 rows)
-        preview = df.fillna("").head(50).to_dict(orient="records")
+        # ---------------- Step 4: Preview + Download link ----------------
+        preview = df.head(50).to_dict(orient="records")
 
         return {
-            "message": f"✅ CSV created with {len(df)} rows",
+            "message": f"✅ CSV created with {len(df)} rows (search by {search_field})",
             "download_path": f"/download/{out_name}",
             "columns": list(df.columns),
             "data": preview
@@ -380,3 +390,247 @@ async def fetch_and_convert(writerNameNumbers: str = Form(...)):
     except Exception as e:
         return JSONResponse({"error": f"Fetch failed: {e}"}, status_code=400)
 
+@app.post("/fetch/counts/")
+async def fetch_counts(
+    writerNameNumbers: str = Form(""),
+    writerFullNames: str = Form("")
+):
+    """
+    Fetch totalElements count from MLC API for both writer IPI and writer name (if provided).
+    Returns only the total count numbers, not the full dataset.
+    """
+    try:
+        results = {}
+
+        # Step 1 — Search by IPI
+        if writerNameNumbers.strip():
+            ipi_body = {"writerNameNumbers": writerNameNumbers.strip()}
+            probe = requests.post(f"{BASE_URL}?page=0&size=1", headers=HEADERS, json=ipi_body)
+            if probe.status_code == 200:
+                ipi_total = probe.json().get("totalElements", 0)
+                results["ipi_total"] = ipi_total
+            else:
+                results["ipi_total"] = f"❌ Error: {probe.text[:120]}"
+
+        # Step 2 — Search by full name
+        if writerFullNames.strip():
+            name_body = {"writerFullNames": writerFullNames.strip()}
+            probe = requests.post(f"{BASE_URL}?page=0&size=1", headers=HEADERS, json=name_body)
+            if probe.status_code == 200:
+                name_total = probe.json().get("totalElements", 0)
+                results["name_total"] = name_total
+            else:
+                results["name_total"] = f"❌ Error: {probe.text[:120]}"
+
+        if not results:
+            return JSONResponse({"error": "Please provide either writerNameNumbers or writerFullNames."}, status_code=400)
+
+        print(f"🧾 MLC Counts: {results}")  # ✅ Debug print in console
+
+        return results
+
+    except Exception as e:
+        return JSONResponse({"error": f"Fetch count failed: {e}"}, status_code=400)
+
+
+@app.post("/fetch/diff/")
+async def fetch_diff(
+    ipi_csv: str = Form(...),
+    name_csv: str = Form(...),
+    compare_column: str = Form("song_code")
+):
+    """
+    Compare two existing CSVs (by IPI and by Name) and show differences.
+    Returns lists of values only in one or the other.
+    """
+    try:
+        ipi_path = os.path.join(GENERATED_DIR, ipi_csv)
+        name_path = os.path.join(GENERATED_DIR, name_csv)
+
+        if not os.path.exists(ipi_path) or not os.path.exists(name_path):
+            return JSONResponse({"error": "One or both CSVs not found"}, status_code=404)
+
+        df_ipi = pd.read_csv(ipi_path, dtype=str).fillna("")
+        df_name = pd.read_csv(name_path, dtype=str).fillna("")
+
+        if compare_column not in df_ipi.columns or compare_column not in df_name.columns:
+            return JSONResponse({"error": f"Column '{compare_column}' not found in both files"}, status_code=400)
+
+        ipi_values = set(df_ipi[compare_column])
+        name_values = set(df_name[compare_column])
+
+        only_in_ipi = sorted(list(ipi_values - name_values))
+        only_in_name = sorted(list(name_values - ipi_values))
+        in_both = sorted(list(ipi_values & name_values))
+
+        return {
+            "compare_column": compare_column,
+            "only_in_ipi": only_in_ipi,
+            "only_in_name": only_in_name,
+            "in_both_count": len(in_both),
+            "only_in_ipi_count": len(only_in_ipi),
+            "only_in_name_count": len(only_in_name),
+        }
+
+    except Exception as e:
+        return JSONResponse({"error": f"Diff comparison failed: {e}"}, status_code=400)
+
+
+@app.post("/fetch/fullcompare/")
+async def fetch_fullcompare(
+    writerNameNumbers: str = Form(...),
+    writerFullNames: str = Form(...)
+):
+    """
+    Run both MLC fetches (by IPI and by Name), generate CSVs,
+    then return total counts and differences between them.
+    """
+    try:
+        # 1️⃣ Probe IPI count
+        probe_url = f"{BASE_URL}?page=0&size=1"
+        body_ipi = {"writerNameNumbers": writerNameNumbers}
+        probe_ipi = requests.post(probe_url, headers=HEADERS, json=body_ipi)
+        total_ipi = probe_ipi.json().get("totalElements", 0)
+
+        # 2️⃣ Probe Name count
+        body_name = {"writerFullNames": writerFullNames}
+        probe_name = requests.post(probe_url, headers=HEADERS, json=body_name)
+        total_name = probe_name.json().get("totalElements", 0)
+
+        # 3️⃣ Fetch full results for both
+        def fetch_all(body, total):
+            full_url = f"{BASE_URL}?page=0&size={total}"
+            resp = requests.post(full_url, headers=HEADERS, json=body)
+            if resp.status_code == 200:
+                return resp.json().get("content", [])
+            return []
+
+        works_ipi = fetch_all(body_ipi, total_ipi)
+        works_name = fetch_all(body_name, total_name)
+
+        # 4️⃣ Save CSVs
+        ipi_csv = f"mlc_{writerNameNumbers}.csv"
+        name_csv = f"mlc_{writerFullNames}.csv"
+        ipi_path = os.path.join(GENERATED_DIR, ipi_csv)
+        name_path = os.path.join(GENERATED_DIR, name_csv)
+
+        def flatten(works):
+            rows = []
+            for s in works:
+                rows.append({
+                    "id": s.get("id"),
+                    "title": s.get("title"),
+                    "song_code": s.get("songCode"),
+                    "is_complete": s.get("isComplete"),
+                    "last_updated": s.get("lastUpdated")
+                })
+            return pd.DataFrame(rows).fillna("")
+
+        df_ipi = flatten(works_ipi)
+        df_name = flatten(works_name)
+        df_ipi.to_csv(ipi_path, index=False, encoding="utf-8-sig")
+        df_name.to_csv(name_path, index=False, encoding="utf-8-sig")
+
+        # 5️⃣ Compare differences
+        ipi_values = set(df_ipi["song_code"])
+        name_values = set(df_name["song_code"])
+        only_in_ipi = sorted(list(ipi_values - name_values))
+        only_in_name = sorted(list(name_values - ipi_values))
+        in_both = sorted(list(ipi_values & name_values))
+
+        return {
+            "writerNameNumbers": writerNameNumbers,
+            "writerFullNames": writerFullNames,
+            "total_ipi": total_ipi,
+            "total_name": total_name,
+            "in_both_count": len(in_both),
+            "only_in_ipi_count": len(only_in_ipi),
+            "only_in_name_count": len(only_in_name),
+            "only_in_ipi": only_in_ipi[:50],
+            "only_in_name": only_in_name[:50],
+            "ipi_csv": ipi_csv,
+            "name_csv": name_csv
+        }
+
+    except Exception as e:
+        return JSONResponse({"error": f"Full comparison failed: {e}"}, status_code=400)
+
+
+@app.post("/fetch/fullcompare/")
+async def fetch_fullcompare(
+    writerNameNumbers: str = Form(...),
+    writerFullNames: str = Form(...)
+):
+    """
+    Run both MLC fetches (by IPI and by Name), generate CSVs,
+    then return total counts and differences between them.
+    """
+    try:
+        # 1️⃣ Probe IPI count
+        probe_url = f"{BASE_URL}?page=0&size=1"
+        body_ipi = {"writerNameNumbers": writerNameNumbers}
+        probe_ipi = requests.post(probe_url, headers=HEADERS, json=body_ipi)
+        total_ipi = probe_ipi.json().get("totalElements", 0)
+
+        # 2️⃣ Probe Name count
+        body_name = {"writerFullNames": writerFullNames}
+        probe_name = requests.post(probe_url, headers=HEADERS, json=body_name)
+        total_name = probe_name.json().get("totalElements", 0)
+
+        # 3️⃣ Fetch full results for both
+        def fetch_all(body, total):
+            full_url = f"{BASE_URL}?page=0&size={total}"
+            resp = requests.post(full_url, headers=HEADERS, json=body)
+            if resp.status_code == 200:
+                return resp.json().get("content", [])
+            return []
+
+        works_ipi = fetch_all(body_ipi, total_ipi)
+        works_name = fetch_all(body_name, total_name)
+
+        # 4️⃣ Save CSVs
+        ipi_csv = f"mlc_{writerNameNumbers}.csv"
+        name_csv = f"mlc_{writerFullNames}.csv"
+        ipi_path = os.path.join(GENERATED_DIR, ipi_csv)
+        name_path = os.path.join(GENERATED_DIR, name_csv)
+
+        def flatten(works):
+            rows = []
+            for s in works:
+                rows.append({
+                    "id": s.get("id"),
+                    "title": s.get("title"),
+                    "song_code": s.get("songCode"),
+                    "is_complete": s.get("isComplete"),
+                    "last_updated": s.get("lastUpdated")
+                })
+            return pd.DataFrame(rows).fillna("")
+
+        df_ipi = flatten(works_ipi)
+        df_name = flatten(works_name)
+        df_ipi.to_csv(ipi_path, index=False, encoding="utf-8-sig")
+        df_name.to_csv(name_path, index=False, encoding="utf-8-sig")
+
+        # 5️⃣ Compare differences
+        ipi_values = set(df_ipi["song_code"])
+        name_values = set(df_name["song_code"])
+        only_in_ipi = sorted(list(ipi_values - name_values))
+        only_in_name = sorted(list(name_values - ipi_values))
+        in_both = sorted(list(ipi_values & name_values))
+
+        return {
+            "writerNameNumbers": writerNameNumbers,
+            "writerFullNames": writerFullNames,
+            "total_ipi": total_ipi,
+            "total_name": total_name,
+            "in_both_count": len(in_both),
+            "only_in_ipi_count": len(only_in_ipi),
+            "only_in_name_count": len(only_in_name),
+            "only_in_ipi": only_in_ipi[:50],
+            "only_in_name": only_in_name[:50],
+            "ipi_csv": ipi_csv,
+            "name_csv": name_csv
+        }
+
+    except Exception as e:
+        return JSONResponse({"error": f"Full comparison failed: {e}"}, status_code=400)
