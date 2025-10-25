@@ -171,3 +171,140 @@ async def download(filename: str):
     if not os.path.exists(path):
         return JSONResponse({"error": "File not found"}, status_code=404)
     return FileResponse(path, media_type="text/csv", filename=filename)
+
+# ---------------- NEW SECTION: MLC FETCH JSON → CSV ----------------
+
+import requests
+import unicodedata
+
+BASE_URL = "https://api.ptl.themlc.com/api2v/public/search/works"
+HEADERS = {
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+}
+
+def _normalize(text):
+    if not isinstance(text, str):
+        return ''
+    return ''.join(
+        c for c in unicodedata.normalize('NFD', text)
+        if unicodedata.category(c) != 'Mn'
+    ).strip()
+
+def _flatten_to_csv(works, output_file):
+    """Flattens the MLC JSON works list into a full CSV like jsonToCsvv3.py."""
+    flattened_rows = []
+
+    for song in works:
+        # --- Basic song info ---
+        row = {
+            'id': song.get('id'),
+            'title': _normalize(song.get('title')),
+            'song_code': song.get('songCode'),
+            'duration': song.get('duration'),
+            'is_complete': song.get('isComplete'),
+            'language_code': song.get('languageCode'),
+            'iswc': song.get('iswc'),
+            'last_updated': song.get('lastUpdated'),
+            'total_known_shares': song.get('totalKnownShares'),
+            'source_id': song.get('sourceId'),
+            'property_id': song.get('propertyId')
+        }
+
+        # --- Writers info ---
+        writers = song.get('writers', [])
+        writer_names, writer_ipis = [], []
+        for w in writers:
+            full_name = _normalize(f"{w.get('firstName', '')} {w.get('lastName', '')}")
+            if full_name.strip():
+                writer_names.append(full_name)
+            if w.get('ipiNumber'):
+                writer_ipis.append(w['ipiNumber'])
+        row['writers'] = ' | '.join(writer_names)
+        row['writer_ipi_numbers'] = ' | '.join(writer_ipis)
+        row['writers_count'] = len(writers)
+
+        # --- Publishers info ---
+        publishers = song.get('originalPublishers', [])
+        publisher_names, publisher_shares = [], []
+        for p in publishers:
+            publisher_names.append(_normalize(p.get('publisherName', '')))
+            if p.get('publisherShare'):
+                publisher_shares.append(str(p['publisherShare']))
+        row['publishers'] = ' | '.join(publisher_names)
+        row['publisher_shares'] = ' | '.join(publisher_shares)
+        row['publishers_count'] = len(publishers)
+
+        # --- Matched recordings ---
+        matched_recordings = song.get('matchedRecordings', {})
+        row['matched_recordings_count'] = matched_recordings.get('count', 0)
+        recordings = matched_recordings.get('recordings', [])
+        if recordings:
+            dsps = list(set([rec.get('dsp', '') for rec in recordings if rec.get('dsp')]))
+            row['dsps'] = ' | '.join(dsps)
+
+            artists = list(set([
+                _normalize(rec.get('recordingDisplayArtistName', ''))
+                for rec in recordings if rec.get('recordingDisplayArtistName')
+            ]))
+            row['recording_artists'] = ' | '.join(artists[:3])
+        else:
+            row['dsps'] = ''
+            row['recording_artists'] = ''
+
+        # --- Alternative titles ---
+        alt_titles = song.get('alternativeTitles', [])
+        row['alternative_titles_count'] = len(alt_titles)
+
+        flattened_rows.append(row)
+
+    # --- Save to CSV ---
+    df = pd.DataFrame(flattened_rows)
+    df = df.sort_values(by='title', ascending=True)
+    df.to_csv(output_file, index=False, encoding='utf-8-sig')
+
+    print(f"💾 CSV created: {output_file}")
+    print(f"📊 {len(df)} rows exported.")
+    return len(df)
+
+
+
+@app.post("/fetch/")
+async def fetch_and_convert(writerNameNumbers: str = Form(...)):
+    """
+    Step 1: Get 'size' from initial call
+    Step 2: Fetch all results using that 'size'
+    Step 3: Flatten JSON → CSV
+    """
+    try:
+        # Step 1 - Get size
+        probe_url = f"{BASE_URL}?page=0&size=1"
+        body = {"writerNameNumbers": writerNameNumbers}
+        probe = requests.post(probe_url, headers=HEADERS, json=body)
+        if probe.status_code != 200:
+            return JSONResponse({"error": f"API probe failed: {probe.text}"}, status_code=400)
+        data_probe = probe.json()
+        size_val = data_probe.get("totalElements", 0)
+        print(f"DEBUG: totalElements = {size_val}")
+        if size_val == 0:
+            return JSONResponse({"error": f"No works found for {writerNameNumbers}"}, status_code=404)
+
+        # Step 2 - Fetch all results
+        full_url = f"{BASE_URL}?page=0&size={size_val}"
+        full_resp = requests.post(full_url, headers=HEADERS, json=body)
+        if full_resp.status_code != 200:
+            return JSONResponse({"error": f"API fetch failed: {full_resp.text}"}, status_code=400)
+
+        works = full_resp.json().get("content", [])
+        if not works:
+            return JSONResponse({"error": "Empty content returned"}, status_code=404)
+
+        # Step 3 - Save CSV
+        out_name = f"mlc_{writerNameNumbers}.csv"
+        out_path = os.path.join(GENERATED_DIR, out_name)
+        count = _flatten_to_csv(works, out_path)
+
+        return {"message": f"✅ CSV created with {count} rows", "download_path": f"/download/{out_name}"}
+
+    except Exception as e:
+        return JSONResponse({"error": f"Fetch failed: {e}"}, status_code=400)
