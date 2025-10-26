@@ -10,10 +10,29 @@ from typing import List, Optional
 
 app = FastAPI(title="CSV Comparison Backend")
 
+# ---------------- SERVE FRONTEND ----------------
+from fastapi.staticfiles import StaticFiles
+
+import os
+from fastapi.responses import FileResponse
+
+# Define frontend path
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
+
+# Serve JS, CSS, etc.
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+# Serve index.html
+@app.get("/")
+def serve_frontend():
+    index_path = os.path.join(FRONTEND_DIR, "index.html")
+    return FileResponse(index_path)
+
 # CORS (adjust if you serve index.html from another origin)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5500", "http://127.0.0.1:8000", "http://localhost:5500", "http://localhost:8000", "*"],
+    allow_origins=["http://127.0.0.1:5500", "http://127.0.0.1:8000", "http://localhost:5500", "http://localhost:8000", "https://*.ngrok-free.app", "*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
