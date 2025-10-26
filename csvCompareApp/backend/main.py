@@ -490,6 +490,47 @@ async def fetch_and_convert(
 
     except Exception as e:
         return JSONResponse({"error": f"Fetch failed: {e}"}, status_code=400)
+    
+@app.post("/search/artist/")
+async def search_artist(
+    writerNameNumbers: str = Form(""),
+    writerFullNames: str = Form("")
+):
+    """
+    Search the MLC API by Writer Name or IPI number and return a summary.
+    Does not generate CSV files.
+    """
+    try:
+        BASE_URL = "https://api.ptl.themlc.com/api2v/public/search/works"
+        HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
+
+        # Pick the search mode
+        if writerNameNumbers.strip():
+            search_field = "writerNameNumbers"
+            search_value = writerNameNumbers.strip()
+        elif writerFullNames.strip():
+            search_field = "writerFullNames"
+            search_value = writerFullNames.strip()
+        else:
+            return JSONResponse({"error": "Provide IPI or Name."}, status_code=400)
+
+        # Step 1: probe for total
+        probe = requests.post(f"{BASE_URL}?page=0&size=1", headers=HEADERS, json={search_field: search_value})
+        if probe.status_code != 200:
+            return JSONResponse({"error": probe.text}, status_code=400)
+        total = probe.json().get("totalElements", 0)
+        if total == 0:
+            return {"total": 0, "works": []}
+
+        # Step 2: fetch all titles
+        fetch = requests.post(f"{BASE_URL}?page=0&size={total}", headers=HEADERS, json={search_field: search_value})
+        works = fetch.json().get("content", [])
+        titles = [w.get("title") for w in works if w.get("title")]
+
+        return {"search_field": search_field, "search_value": search_value, "total": total, "titles": titles}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
 
 @app.post("/fetch/counts/") #for the comparison ipi number vs name
 async def fetch_counts(

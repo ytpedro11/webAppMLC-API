@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>CSV Comparison Tool</title>
+    <title>Audit Tool</title>
     <style>
       body {
         font-family: Arial, sans-serif;
@@ -82,7 +82,7 @@
     </style>
   </head>
   <body>
-    <h1>CSV Comparison Tool</h1>
+    <h1>Audit Tool</h1>
 
     <!-- File 1 -->
     <div class="box">
@@ -738,6 +738,29 @@
       <div id="compareResult" style="margin-top: 15px; font-size: 0.9rem"></div>
     </div>
 
+    <div class="box" style="margin-top: 30px">
+      <h3>🎤 Search Artist Works</h3>
+
+      <label><strong>Search Type:</strong></label>
+      <select id="artistSearchType">
+        <option value="ipi">Writer IPI</option>
+        <option value="name">Writer Name</option>
+      </select>
+
+      <br><br>
+      <label><strong>Enter Value:</strong></label>
+      <input id="artistSearchValue" type="text" placeholder="e.g. 00696252411 or PEDRO TORRUELLAS"
+        style="width: 100%; padding: 6px; margin-top: 4px" />
+
+      <br><br>
+      <button onclick="searchArtist()" style="width: 100%; padding: 10px; background: #2563eb; color: white; border: none; border-radius: 6px; font-weight: bold;">
+        🔍 Search Works
+      </button>
+
+      <div id="artistSearchResult" style="margin-top: 15px; font-size: 0.9rem"></div>
+    </div>
+
+
     <script>
       async function fullCompare() {
         const ipi = document.getElementById("writerIpi").value.trim();
@@ -791,8 +814,7 @@
           resultEl.innerHTML = `❌ Error: ${err.message}`;
         }
       }
-    </script>
-    <script>
+
       async function compareDiff() {
         const ipiCsv = document.getElementById("ipiCsvName").value.trim();
         const nameCsv = document.getElementById("nameCsvName").value.trim();
@@ -834,6 +856,47 @@
       )}</pre></details>
     `;
       }
+      async function searchArtist() {
+        const type = document.getElementById("artistSearchType").value;
+        const value = document.getElementById("artistSearchValue").value.trim();
+        const resultEl = document.getElementById("artistSearchResult");
+
+        if (!value) {
+          alert("Please enter a Writer IPI or Name.");
+          return;
+        }
+
+        const formData = new FormData();
+        if (type === "ipi") formData.append("writerNameNumbers", value);
+        else formData.append("writerFullNames", value);
+
+        resultEl.innerHTML = "⏳ Searching works...";
+
+        try {
+          const res = await fetch(`${backend}/search/artist/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Search failed.");
+
+          if (data.total === 0) {
+            resultEl.innerHTML = `⚠️ No works found for <b>${value}</b>.`;
+            return;
+          }
+
+          // Build result display
+          resultEl.innerHTML = `
+            🎶 <b>${data.total}</b> works found for <b>${data.search_value}</b><br>
+            <details><summary>📜 View first ${data.titles.length} titles</summary>
+            <pre>${data.titles.join("\n")}</pre></details>
+          `;
+        } catch (err) {
+          resultEl.innerHTML = `❌ Error: ${err.message}`;
+        }
+      }
+
     </script>
+    
   </body>
 </html>
