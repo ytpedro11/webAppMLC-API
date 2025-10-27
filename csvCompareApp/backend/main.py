@@ -494,17 +494,18 @@ async def fetch_and_convert(
 @app.post("/search/artist/")
 async def search_artist(
     writerNameNumbers: str = Form(""),
-    writerFullNames: str = Form("")
+    writerFullNames: str = Form(""),
+    save_csv: bool = Form(True)
 ):
     """
-    Search the MLC API by Writer Name or IPI number and return a summary.
-    Does not generate CSV files.
+    Search the MLC API by Writer Name or IPI number.
+    Returns total, preview (first 50 rows), and downloadable CSV.
     """
     try:
         BASE_URL = "https://api.ptl.themlc.com/api2v/public/search/works"
         HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
 
-        # Pick the search mode
+        # --- Step 1: Detect which field to use ---
         if writerNameNumbers.strip():
             search_field = "writerNameNumbers"
             search_value = writerNameNumbers.strip()
@@ -512,24 +513,97 @@ async def search_artist(
             search_field = "writerFullNames"
             search_value = writerFullNames.strip()
         else:
-            return JSONResponse({"error": "Provide IPI or Name."}, status_code=400)
+            return JSONResponse({"error": "Provide either writer IPI or full name."}, status_code=400)
 
-        # Step 1: probe for total
-        probe = requests.post(f"{BASE_URL}?page=0&size=1", headers=HEADERS, json={search_field: search_value})
-        if probe.status_code != 200:
-            return JSONResponse({"error": probe.text}, status_code=400)
-        total = probe.json().get("totalElements", 0)
+        # --- Step 2: Probe totalElements ---
+        probe_url = f"{BASE_URL}?page=0&size=1"
+        probe_resp = requests.post(probe_url, headers=HEADERS, json={search_field: search_value})
+        if probe_resp.status_code != 200:
+            return JSONResponse({"error": f"Probe failed: {probe_resp.text[:200]}"}, status_code=400)
+
+        try:
+            total = probe_resp.json().get("totalElements", 0)
+        except Exception:
+            return JSONResponse({"error": f"Invalid response from MLC: {probe_resp.text[:200]}"}, status_code=400)
+
         if total == 0:
-            return {"total": 0, "works": []}
+            return {"message": f"No works found for {search_value}", "total": 0}
 
-        # Step 2: fetch all titles
-        fetch = requests.post(f"{BASE_URL}?page=0&size={total}", headers=HEADERS, json={search_field: search_value})
-        works = fetch.json().get("content", [])
-        titles = [w.get("title") for w in works if w.get("title")]
+        # --- Step 3: Fetch all works ---
+        full_url = f"{BASE_URL}?page=0&size={total}"
+        full_resp = requests.post(full_url, headers=HEADERS, json={search_field: search_value})
+        if full_resp.status_code != 200:
+            return JSONResponse({"error": f"Fetch failed: {full_resp.text[:200]}"}, status_code=400)
 
-        return {"search_field": search_field, "search_value": search_value, "total": total, "titles": titles}
+        try:
+            works = full_resp.json().get("content", [])
+        except Exception:
+            return JSONResponse({"error": f"Invalid JSON response: {full_resp.text[:200]}"}, status_code=400)
+
+        if not works:
+            return JSONResponse({"error": "No works returned from MLC API."}, status_code=404)
+
+        # --- Step 4: Flatten for CSV ---
+        flattened_rows = []
+        for song in works:
+            row = {
+                "id": song.get("id"),
+                "title": song.get("title"),
+                "song_code": song.get("songCode"),
+                "is_complete": song.get("isComplete"),
+                "language_code": song.get("languageCode"),
+                "iswc": song.get("iswc"),
+                "last_updated": song.get("lastUpdated"),
+                "total_known_shares": song.get("totalKnownShares"),
+            }
+
+            # Writers
+            writers = song.get("writers", [])
+            writer_names = [
+                f"{w.get('firstName', '')} {w.get('lastName', '')}".strip()
+                for w in writers if w.get("firstName") or w.get("lastName")
+            ]
+            writer_ipis = [w.get("ipiNumber") for w in writers if w.get("ipiNumber")]
+            row["writers"] = " | ".join(writer_names)
+            row["writer_ipi_numbers"] = " | ".join(writer_ipis)
+            row["writers_count"] = len(writers)
+
+            # Publishers
+            pubs = song.get("originalPublishers", [])
+            pub_names = [p.get("publisherName", "") for p in pubs if p.get("publisherName")]
+            row["publishers"] = " | ".join(pub_names)
+            row["publishers_count"] = len(pubs)
+
+            # Alternative titles
+            row["alternative_titles_count"] = len(song.get("alternativeTitles", []))
+
+            flattened_rows.append(row)
+
+        # --- Step 5: Create DataFrame + CSV ---
+        df = pd.DataFrame(flattened_rows).fillna("")
+        df = df.sort_values(by="title", ascending=True)
+        csv_name = f"artist_{search_value.replace(' ', '_')}.csv"
+        csv_path = os.path.join(GENERATED_DIR, csv_name)
+        if save_csv:
+            df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+
+        # --- Step 6: Return preview + download path ---
+        preview_limit = 50
+        preview = df.head(preview_limit).to_dict(orient="records")
+
+        return {
+            "message": f"✅ {total} works found for {search_value}",
+            "search_field": search_field,
+            "search_value": search_value,
+            "total": total,
+            "columns": list(df.columns),
+            "preview": preview,
+            "download_path": f"/download/{csv_name}",
+        }
+
     except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+        return JSONResponse({"error": f"Search failed: {e}"}, status_code=400)
+
 
 
 @app.post("/fetch/counts/") #for the comparison ipi number vs name

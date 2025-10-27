@@ -870,31 +870,56 @@
         if (type === "ipi") formData.append("writerNameNumbers", value);
         else formData.append("writerFullNames", value);
 
+        formData.append("save_csv", "false");
+        
         resultEl.innerHTML = "⏳ Searching works...";
 
         try {
-          const res = await fetch(`${backend}/search/artist/`, {
-            method: "POST",
-            body: formData,
-          });
+          const res = await fetch(`${backend}/search/artist/`, { method: "POST", body: formData });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Search failed.");
 
-          if (data.total === 0) {
-            resultEl.innerHTML = `⚠️ No works found for <b>${value}</b>.`;
+          // 🧱 SAFEGUARD: if the backend returned an error
+          if (!res.ok || data.error) {
+            resultEl.innerHTML = `❌ Error from backend:<br><pre>${data.error || JSON.stringify(data, null, 2)}</pre>`;
             return;
           }
 
-          // Build result display
+          // 🧱 SAFEGUARD: check if required fields exist
+          if (!data.columns || !data.preview) {
+            resultEl.innerHTML = `⚠️ Unexpected response:<br><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            return;
+          }
+
+          // ✅ Safe to render table
+          const table = `
+            <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+              <thead><tr>${data.columns.map(c => `<th>${c}</th>`).join("")}</tr></thead>
+              <tbody>${data.preview.map(r =>
+                `<tr>${data.columns.map(c => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`
+              ).join("")}</tbody>
+            </table>
+          `;
+
           resultEl.innerHTML = `
-            🎶 <b>${data.total}</b> works found for <b>${data.search_value}</b><br>
-            <details><summary>📜 View first ${data.titles.length} titles</summary>
-            <pre>${data.titles.join("\n")}</pre></details>
+            ✅ ${data.message}<br>
+            <b>Total Works:</b> ${data.total}<br><br>
+            <button onclick="window.open('${backend}${data.download_path}', '_blank')" 
+                    style="padding:6px 12px;background:#2563eb;color:white;border:none;border-radius:6px;cursor:pointer;">
+              ⬇️ Download Full CSV
+            </button>
+            <br><br>
+            <details open>
+              <summary>Preview (first 50 works)</summary>
+              <div style="overflow-x:auto;max-height:400px;margin-top:6px;">${table}</div>
+            </details>
           `;
         } catch (err) {
           resultEl.innerHTML = `❌ Error: ${err.message}`;
         }
       }
+
+
+
 
     </script>
     
