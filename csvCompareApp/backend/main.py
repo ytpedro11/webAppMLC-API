@@ -1,4 +1,5 @@
 # main.py
+from urllib import response
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
@@ -604,7 +605,146 @@ async def search_artist(
     except Exception as e:
         return JSONResponse({"error": f"Search failed: {e}"}, status_code=400)
 
+# @app.post("/search/writer/suggestions/")
+# async def search_writer_suggestions(searchTerm: str = Form(...)):
+#     """
+#     Suggest writers by full name (autocomplete).
+#     """
+#     try:
+#         url = "https://api.ptl.themlc.com/api2v/public/search/writers/suggestions"
+#         params = {"property": "fullName", "searchTerm": searchTerm}
+#         headers = {
+#             "User-Agent": "Mozilla/5.0",
+#             "Accept": "application/json"
+#         }
 
+#         resp = requests.get(url, headers=headers, params=params)
+#         if not resp.ok:
+#             return JSONResponse(
+#                 {"error": f"API returned {resp.status_code}", "detail": resp.text},
+#                 status_code=resp.status_code
+#             )
+
+#         data = response.json()
+#         for suggestion in data:
+#             print(suggestion)
+#         return {"count": len(data), "results": suggestion}
+
+#     except Exception as e:
+#         return JSONResponse({"error": f"Fetch failed: {e}"}, status_code=400)
+
+import csv
+
+@app.post("/search/writer/suggestions/")
+async def search_writer_suggestions(searchTerm: str = Form(...)):
+    """
+    Suggest writers by full name (autocomplete) from MLC API.
+    """
+    try:
+        url = "https://api.ptl.themlc.com/api2v/public/search/writers/suggestions"
+        params = {"property": "fullName", "searchTerm": searchTerm}
+        headers = {
+            "User-Agent": "Mozilla/5.0",
+            "Accept": "application/json"
+        }
+
+        resp = requests.get(url, headers=headers, params=params)
+        if not resp.ok:
+            return JSONResponse(
+                {"error": f"API returned {resp.status_code}", "detail": resp.text},
+                status_code=resp.status_code
+            )
+
+        # ✅ Expect a list of strings
+        data = resp.json()
+        if not isinstance(data, list):
+            return JSONResponse({"error": "Unexpected API response format"}, status_code=500)
+
+        # Print each suggestion
+        for suggestion in data:
+            print(suggestion)
+            
+        return {
+            "count": len(data),
+            "results": data,
+            # "csv_path": f"/download/{filename}"
+        }
+
+    except Exception as e:
+        return JSONResponse({"error": f"Fetch failed: {e}"}, status_code=400)
+
+@app.post("/search/writer/details/")
+async def search_writer_details(searchTerm: str = Form(...)):
+    """
+    Use writer suggestions to find matching names.
+    - If one result: return that single suggestion (no auto-fetch)
+    - If multiple results: return all suggestions for user selection
+    """
+    try:
+        # Step 1 - Query MLC API for writer name suggestions
+        suggestion_url = "https://api.ptl.themlc.com/api2v/public/search/writers/suggestions"
+        params = {"property": "fullName", "searchTerm": searchTerm}
+        headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+        suggestion_resp = requests.get(suggestion_url, headers=headers, params=params)
+
+        if not suggestion_resp.ok:
+            return JSONResponse(
+                {"error": f"Suggestions failed: {suggestion_resp.text}"},
+                status_code=suggestion_resp.status_code
+            )
+
+        suggestions = suggestion_resp.json()
+        if not isinstance(suggestions, list) or len(suggestions) == 0:
+            return JSONResponse({"error": "No writer suggestions found."}, status_code=404)
+
+        # Step 2 - Handle single or multiple suggestions
+        if len(suggestions) == 1:
+            return {
+                "mode": "single",
+                "suggestions": suggestions,
+                "message": f"1 writer found: {suggestions[0]}. Please confirm or search directly."
+            }
+
+        # Step 3 - Multiple results → show list for selection
+        return {
+            "mode": "multiple",
+            "suggestions": suggestions,
+            "message": f"{len(suggestions)} writers found. Please select one or more."
+        }
+
+    except Exception as e:
+        return JSONResponse({"error": f"Search failed: {e}"}, status_code=400)
+
+@app.post("/merge/csvs/")
+async def merge_csvs(paths: List[str] = Form(...)):
+    """
+    Merge multiple CSVs from /generated into one combined file.
+    """
+    try:
+        combined_df = pd.DataFrame()
+
+        for rel_path in paths:
+            # Normalize path like "/download/artist_janae_wherry.csv"
+            file_name = os.path.basename(rel_path)
+            file_path = os.path.join(GENERATED_DIR, file_name)
+
+            if not os.path.exists(file_path):
+                continue
+
+            df = pd.read_csv(file_path)
+            df.insert(0, "source_file", file_name)  # add column for tracking origin
+            combined_df = pd.concat([combined_df, df], ignore_index=True)
+
+        if combined_df.empty:
+            return JSONResponse({"error": "No CSVs found to merge."}, status_code=400)
+
+        out_name = f"artists_combined_{time.strftime('%Y%m%d-%H%M%S')}.csv"
+        out_path = os.path.join(GENERATED_DIR, out_name)
+        combined_df.to_csv(out_path, index=False, encoding="utf-8")
+
+        return {"message": "✅ CSVs merged successfully.", "download_path": f"/download/{out_name}"}
+    except Exception as e:
+        return JSONResponse({"error": f"Merge failed: {e}"}, status_code=400)
 
 @app.post("/fetch/counts/") #for the comparison ipi number vs name
 async def fetch_counts(

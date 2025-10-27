@@ -439,6 +439,38 @@
 
       <div id="fetchStatus" style="margin-top: 15px"></div>
     </div>
+    <!-- 🔍 Search Writer Suggestions -->
+    <div class="box" style="margin-top: 20px">
+      <h2>Find Writer Suggestions</h2>
+
+      <label for="writerSearchTerm"><strong>Writer Name:</strong></label>
+      <input
+        id="writerSearchTerm"
+        type="text"
+        placeholder="e.g. 'frn'"
+        style="margin-left: 10px; width: 250px; padding: 5px"
+      />
+
+      <br /><br />
+
+      <button
+        onclick="getWriterSuggestions()"
+        style="
+          width: 100%;
+          background-color: #16a34a;
+          color: white;
+          border: none;
+          padding: 10px;
+          border-radius: 6px;
+          font-weight: bold;
+          cursor: pointer;
+        "
+      >
+        🔍 Get Writer Suggestions
+      </button>
+
+      <div id="writerSuggestionsBox" style="margin-top: 15px"></div>
+    </div>
 
     <script>
       document.getElementById("fetchBtn").addEventListener("click", fetchMLC);
@@ -747,19 +779,36 @@
         <option value="name">Writer Name</option>
       </select>
 
-      <br><br>
+      <br /><br />
       <label><strong>Enter Value:</strong></label>
-      <input id="artistSearchValue" type="text" placeholder="e.g. 00696252411 or PEDRO TORRUELLAS"
-        style="width: 100%; padding: 6px; margin-top: 4px" />
+      <input
+        id="artistSearchValue"
+        type="text"
+        placeholder="e.g. 00696252411 or PEDRO TORRUELLAS"
+        style="width: 100%; padding: 6px; margin-top: 4px"
+      />
 
-      <br><br>
-      <button onclick="searchArtist()" style="width: 100%; padding: 10px; background: #2563eb; color: white; border: none; border-radius: 6px; font-weight: bold;">
+      <br /><br />
+      <button
+        onclick="searchArtist()"
+        style="
+          width: 100%;
+          padding: 10px;
+          background: #2563eb;
+          color: white;
+          border: none;
+          border-radius: 6px;
+          font-weight: bold;
+        "
+      >
         🔍 Search Works
       </button>
 
-      <div id="artistSearchResult" style="margin-top: 15px; font-size: 0.9rem"></div>
+      <div
+        id="artistSearchResult"
+        style="margin-top: 15px; font-size: 0.9rem"
+      ></div>
     </div>
-
 
     <script>
       async function fullCompare() {
@@ -871,32 +920,48 @@
         else formData.append("writerFullNames", value);
 
         formData.append("save_csv", "false");
-        
+
         resultEl.innerHTML = "⏳ Searching works...";
 
         try {
-          const res = await fetch(`${backend}/search/artist/`, { method: "POST", body: formData });
+          const res = await fetch(`${backend}/search/artist/`, {
+            method: "POST",
+            body: formData,
+          });
           const data = await res.json();
 
           // 🧱 SAFEGUARD: if the backend returned an error
           if (!res.ok || data.error) {
-            resultEl.innerHTML = `❌ Error from backend:<br><pre>${data.error || JSON.stringify(data, null, 2)}</pre>`;
+            resultEl.innerHTML = `❌ Error from backend:<br><pre>${
+              data.error || JSON.stringify(data, null, 2)
+            }</pre>`;
             return;
           }
 
           // 🧱 SAFEGUARD: check if required fields exist
           if (!data.columns || !data.preview) {
-            resultEl.innerHTML = `⚠️ Unexpected response:<br><pre>${JSON.stringify(data, null, 2)}</pre>`;
+            resultEl.innerHTML = `⚠️ Unexpected response:<br><pre>${JSON.stringify(
+              data,
+              null,
+              2
+            )}</pre>`;
             return;
           }
 
           // ✅ Safe to render table
           const table = `
             <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
-              <thead><tr>${data.columns.map(c => `<th>${c}</th>`).join("")}</tr></thead>
-              <tbody>${data.preview.map(r =>
-                `<tr>${data.columns.map(c => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`
-              ).join("")}</tbody>
+              <thead><tr>${data.columns
+                .map((c) => `<th>${c}</th>`)
+                .join("")}</tr></thead>
+              <tbody>${data.preview
+                .map(
+                  (r) =>
+                    `<tr>${data.columns
+                      .map((c) => `<td>${r[c] ?? ""}</td>`)
+                      .join("")}</tr>`
+                )
+                .join("")}</tbody>
             </table>
           `;
 
@@ -918,10 +983,115 @@
         }
       }
 
+    async function getWriterSuggestions() {
+      const searchTermEl = document.getElementById("writerSearchTerm");
+      const searchTerm = (searchTermEl?.value || "").trim();   // ← define it here
+      const box = document.getElementById("writerSuggestionsBox");
 
+      if (!searchTerm) {
+        alert("Please enter a writer name.");
+        return;
+      }
 
+      box.innerHTML = "⏳ Searching suggestions...";
+
+      try {
+        const formData = new FormData();
+        formData.append("searchTerm", searchTerm);             // ← use same variable
+
+        const res = await fetch(`${backend}/search/writer/suggestions/`, {
+          method: "POST",
+          body: formData
+        });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || "Failed to get suggestions");
+        if (!data.results || !data.results.length) {
+          box.innerHTML = `⚠️ No suggestions found for "<b>${searchTerm}</b>".`;
+          return;
+        }
+
+        // Load counts (sequential; can parallelize later)
+        const resultsWithCounts = [];
+        for (const writerName of data.results) {
+          try {
+            const fd = new FormData();
+            fd.append("writerFullNames", writerName);
+            const wRes = await fetch(`${backend}/search/artist/`, { method: "POST", body: fd });
+            const wData = await wRes.json();
+            const total = wData.total ?? 0;
+            resultsWithCounts.push({ name: writerName, total });
+          } catch {
+            resultsWithCounts.push({ name: writerName, total: "?" });
+          }
+        }
+
+        box.innerHTML = `
+          <h3>🧠 Suggestions for "${searchTerm}"</h3>
+          <div style="max-height:220px;overflow:auto;border:1px solid #ddd;padding:8px;border-radius:6px;">
+            ${resultsWithCounts.map(s => `
+              <label style="display:block;margin:6px 0;">
+                <input type="checkbox" name="writerSelect" value="${s.name}">
+                🎵 ${s.name} — <b>${s.total}</b> works
+              </label>
+            `).join("")}
+          </div>
+          <br>
+          <button onclick="searchSelectedWriters()"
+                  style="padding:8px 12px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;">
+            🔍 Fetch Selected Works
+          </button>
+        `;
+      } catch (err) {
+        box.innerHTML = `❌ Error: ${err.message}`;
+      }
+    }
+
+      // 🔁 Run /search/artist/ for selected writers (reuse working preview table logic)
+      async function searchSelectedWriters() {
+        const selected = [...document.querySelectorAll("input[name='writerSelect']:checked")].map(cb => cb.value);
+        if (!selected.length) return alert("Please select at least one writer.");
+
+        for (const name of selected) {
+          await searchArtistFromSuggestion(name);
+        }
+      }
+
+      // ⚙️ Reuse your existing working table logic from 🎤 Search Artist Works
+      async function searchArtistFromSuggestion(writerName) {
+        const formData = new FormData();
+        formData.append("writerFullNames", writerName);
+
+        const res = await fetch(`${backend}/search/artist/`, { method: "POST", body: formData });
+        const data = await res.json();
+
+        if (!data.columns || !data.preview) {
+          console.warn("⚠️ No preview data returned:", data);
+          alert(data.message || `✅ CSV created for ${writerName}, but no preview available.`);
+          return;
+        }
+
+        const previewRows = data.preview.slice(0, 10);
+
+        const preview = document.getElementById("preview");
+        let tableHTML = `
+          <h3>🎤 Works for ${writerName}</h3>
+          <p>Total: ${data.total || data.preview.length || 0} works (showing first 10)</p>
+          <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+            <thead><tr>${data.columns.map(c => `<th>${c}</th>`).join("")}</tr></thead>
+            <tbody>${previewRows.map(r => `
+              <tr>${data.columns.map(c => `<td>${r[c] ?? ""}</td>`).join("")}</tr>
+            `).join("")}</tbody>
+          </table>
+          <br>
+          <a href="${backend}${data.download_path}" target="_blank" style="text-decoration:none;">
+            ⬇️ Download Full CSV
+          </a>
+          <hr>
+        `;
+        preview.innerHTML = tableHTML + preview.innerHTML;
+      }
 
     </script>
-    
   </body>
 </html>
