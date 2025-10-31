@@ -8,13 +8,29 @@ import os
 import io
 import time
 from typing import List, Optional
+from fastapi.staticfiles import StaticFiles
+
+
 
 app = FastAPI(title="CSV Comparison Backend")
+
+# 👇 Define the absolute path to your frontend folder
+FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
+
+# 👇 Mount static files (JS, CSS, images, etc.)
+app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+
+# 👇 Serve the index.html for the root route
+@app.get("/")
+async def serve_index():
+    index_path = os.path.join(FRONTEND_DIR, "index.html")
+    return FileResponse(index_path)
+
 
 # CORS (adjust if you serve index.html from another origin)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5500", "http://127.0.0.1:8000", "http://localhost:5500", "http://localhost:8000", "https://holozoic-casandra-lated.ngrok-free.dev", "*"],
+    allow_origins=["http://127.0.0.1:5500", "http://127.0.0.1:8000", "http://localhost:5500", "http://localhost:8000", "https://*.ngrok-free.app", "*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -569,11 +585,16 @@ async def search_artist(
             row["writer_ipi_numbers"] = " | ".join(writer_ipis)
             row["writers_count"] = len(writers)
 
-            # Publishers
-            pubs = song.get("originalPublishers", [])
-            pub_names = [p.get("publisherName", "") for p in pubs if p.get("publisherName")]
-            row["publishers"] = " | ".join(pub_names)
-            row["publishers_count"] = len(pubs)
+            # --- Publishers info ---
+            publishers = song.get('originalPublishers', [])
+            publisher_names, publisher_shares = [], []
+            for p in publishers:
+                publisher_names.append(_normalize(p.get('publisherName', '')))
+                if p.get('publisherShare'):
+                    publisher_shares.append(str(p['publisherShare']))
+            row['publishers'] = ' | '.join(publisher_names)
+            row['publisher_shares'] = ' | '.join(publisher_shares)
+            row['publishers_count'] = len(publishers)
 
             # Alternative titles
             row["alternative_titles_count"] = len(song.get("alternativeTitles", []))
@@ -585,8 +606,9 @@ async def search_artist(
         df = df.sort_values(by="title", ascending=True)
         csv_name = f"artist_{search_value.replace(' ', '_')}.csv"
         csv_path = os.path.join(GENERATED_DIR, csv_name)
-        if save_csv:
-            df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+        # if save_csv:
+        #     df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+        df.to_csv(csv_path, index=False, encoding="utf-8-sig")
 
         # --- Step 6: Return preview + download path ---
         preview_limit = 50
