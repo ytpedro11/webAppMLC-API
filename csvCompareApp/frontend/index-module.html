@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Audit Tool</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 40px;
+        background-color: #f8fafc;
+        color: #111827;
+      }
+      h1 {
+        color: #1d4ed8;
+      }
+      .box {
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        padding: 20px;
+        margin-bottom: 25px;
+        background-color: #fff;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+      }
+      label {
+        display: block;
+        margin-top: 10px;
+        font-weight: 600;
+      }
+      input[type="file"],
+      select,
+      button {
+        margin-top: 6px;
+        padding: 6px 8px;
+        width: 100%;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+      }
+      button {
+        background-color: #2563eb;
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.3s;
+      }
+      button:hover {
+        background-color: #1e40af;
+      }
+      .checkbox-list {
+        border: 1px solid #ddd;
+        padding: 8px;
+        border-radius: 6px;
+        max-height: 160px;
+        overflow-y: auto;
+        background: #f9fafb;
+      }
+      .checkbox-list label {
+        display: block;
+        margin: 3px 0;
+        font-weight: normal;
+      }
+      #status {
+        margin-top: 20px;
+        font-weight: bold;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+      }
+      th,
+      td {
+        border: 1px solid #ddd;
+        padding: 6px;
+        font-size: 13px;
+      }
+      th {
+        background: #2563eb;
+        color: white;
+        position: sticky;
+        top: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Audit Tool</h1>
+
+    <div id="fileContainers"></div> <!-- We'll render both files here -->
+
+
+
+    <script>
+      function renderFileBlock(n) {
+        const container = document.getElementById("fileContainers");
+
+        container.insertAdjacentHTML("beforeend", `
+          <div class="box">
+            <h2>File ${n}</h2>
+
+            <label>Choose Option:</label>
+            <select id="file${n}-option" onchange="handleFileOption(${n})">
+              <option value="">-- Select --</option>
+              <option value="upload">Upload CSV</option>
+              <option value="generate">Generate CSV</option>
+            </select>
+
+            <div id="file${n}-upload-section" style="display: none; margin-top: 10px">
+              <label>Select CSV File ${n}:</label>
+              <input type="file" id="file${n}" accept=".csv" onchange="autoLoadColumns(${n})" />
+
+              <div id="file${n}-column-choice" style="margin-top: 10px">
+                <label>Choose column for comparison:</label><br />
+                <input type="radio" id="file${n}-writer" name="file${n}-column" value="writerName" />
+                <label for="file${n}-writer">Writer Name</label><br />
+                <input type="radio" id="file${n}-ipi" name="file${n}-column" value="ipiNumber" />
+                <label for="file${n}-ipi">IPI Number</label>
+              </div>
+            </div>
+
+            <div id="file${n}-generate-section" style="display: none; margin-top: 10px">
+              <p>🛠 You selected "Generate CSV".</p>
+
+              <div id="file${n}-generate-column-choice" style="margin-top: 10px">
+                <label>Choose base for generation:</label><br />
+                <input type="radio" id="file${n}-gen-writer" name="file${n}-generate-column" value="writerName" />
+                <label for="file${n}-gen-writer">Writer Name</label><br />
+                <input type="radio" id="file${n}-gen-ipi" name="file${n}-generate-column" value="ipiNumber" />
+                <label for="file${n}-gen-ipi">IPI Number</label>
+              </div>
+
+              <input id="file${n}-gen-value" type="text" placeholder="Enter Writer Name or IPI"
+                style="width: 100%; margin-top: 10px; padding: 6px" />
+
+              <button class="generate-btn" onclick="generateCsv(${n})"
+                style="width: 100%; margin-top: 10px; background-color: #2563eb; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer;">
+                🪶 Generate CSV
+              </button>
+
+              <div id="file${n}-generate-status" style="margin-top: 10px"></div>
+            </div>
+
+            <label>File Type:</label>
+            <select id="type${n}">
+              <option value="">Select Type</option>
+              <option value="MLC">MLC</option>
+              <option value="ASCAP">ASCAP</option>
+              <option value="BMI">BMI</option>
+            </select>
+
+            <label>Column to Compare:</label>
+            <select id="col${n}"></select>
+
+            <label>Columns to Include in Output (click to select):</label>
+            <div id="display_col${n}_container" class="checkbox-list"></div>
+          </div>
+        `);
+      }
+
+
+          // 👇 Call these on load
+          renderFileBlock(1);
+          renderFileBlock(2);
+      // toggle between upload/generate
+      function handleFileOption(n) {
+        const option = document.getElementById(`file${n}-option`).value;
+        const uploadSection = document.getElementById(
+          `file${n}-upload-section`
+        );
+        const generateSection = document.getElementById(
+          `file${n}-generate-section`
+        );
+
+        uploadSection.style.display = option === "upload" ? "block" : "none";
+        generateSection.style.display =
+          option === "generate" ? "block" : "none";
+      }
+
+      // Show/hide Fetch box
+      const fetchBox = document.getElementById("fetchBox"); // 👈 new
+      window.currentGenerateTarget = n; // 👈 new (global var to track which file)
+
+      if (option === "upload") {
+        uploadSection.style.display = "block";
+        generateSection.style.display = "none";
+        fetchBox.style.display = "none"; // hide Fetch box
+        currentGenerateTarget = null;
+      } else if (option === "generate") {
+        uploadSection.style.display = "none";
+        generateSection.style.display = "block";
+        fetchBox.style.display = "block"; // 👈 show Fetch box
+        fetchBox.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        uploadSection.style.display = "none";
+        generateSection.style.display = "none";
+        fetchBox.style.display = "none";
+        currentGenerateTarget = null;
+      }
+
+      // generate CSV from MLC API and auto-load it
+      async function generateCsv(n) {
+        const baseType = document.querySelector(
+          `input[name="file${n}-generate-column"]:checked`
+        );
+        const value = document
+          .getElementById(`file${n}-gen-value`)
+          .value.trim();
+        const statusEl = document.getElementById(`file${n}-generate-status`);
+
+        if (!baseType || !value) {
+          alert(
+            "Please select whether to search by Writer Name or IPI and enter a value."
+          );
+          return;
+        }
+
+        const formData = new FormData();
+        if (baseType.value === "writerName")
+          formData.append("writerFullNames", value);
+        else formData.append("writerNameNumbers", value);
+
+        statusEl.innerHTML = "⏳ Generating CSV from MLC API...";
+
+        try {
+          const res = await fetch(`${backend}/fetch/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (!res.ok) throw new Error(data.error || "Request failed");
+
+          // ✅ Download CSV blob
+          const resp = await fetch(`${backend}${data.download_path}`);
+          const blob = await resp.blob();
+          const filename = data.download_path.split("/").pop();
+
+          // ✅ Inject into File input (so compare logic works)
+          const fileInput = document.getElementById(`file${n}`);
+          const dt = new DataTransfer();
+          dt.items.add(new File([blob], filename, { type: "text/csv" }));
+          fileInput.files = dt.files;
+
+          // ✅ Auto-load columns for comparison
+          await autoLoadColumns(n);
+
+          // ✅ Update status
+          statusEl.innerHTML = `
+            ✅ CSV created with ${data.total_rows} rows<br>
+            📥 Injected <b>${filename}</b> into File ${n} and loaded its columns.<br>
+            <button onclick="window.open('${backend}${data.download_path}', '_blank')"
+                    style="margin-top:8px;padding:6px 12px;background:#2563eb;color:white;border:none;border-radius:6px;cursor:pointer;">
+              ⬇️ Download CSV
+            </button>
+          `;
+        } catch (err) {
+          statusEl.innerHTML = `❌ Error: ${err.message}`;
+        }
+      }
+    </script>
+
+    <button onclick="compare()">🔍 Compare Files</button>
+
+    <p id="status"></p>
+    <div id="preview"></div>
+    <!-- Hidden by default, shown when "Generate CSV" is chosen -->
+    <div id="fetchBox" class="box" style="display: none">
+      <h2>Fetch MLC Data</h2>
+
+      <label for="searchType"><strong>Search Type:</strong></label>
+      <select id="searchType" style="margin-left: 10px; padding: 5px">
+        <option value="ipi">Writer IPI</option>
+        <option value="name">Writer Name</option>
+      </select>
+
+      <br /><br />
+
+      <label for="writerInput"><strong>Enter Value:</strong></label>
+      <input
+        id="writerInput"
+        type="text"
+        placeholder="e.g. 00696252411 or PEDRO TORRUELLAS"
+        style="margin-left: 10px; width: 250px; padding: 5px"
+      />
+
+      <br /><br />
+
+      <button
+        id="fetchBtn"
+        style="
+          width: 100%;
+          background-color: #2563eb;
+          color: white;
+          border: none;
+          padding: 10px;
+          border-radius: 6px;
+          font-weight: bold;
+          cursor: pointer;
+        "
+      >
+        🪶 Fetch JSON & Convert
+      </button>
+
+      <div id="fetchStatus" style="margin-top: 15px"></div>
+    </div>
+    <!-- 🔍 Search Writer Suggestions -->
+    <div class="box" style="margin-top: 20px">
+      <h2>Find Writer Suggestions</h2>
+
+      <label for="writerSearchTerm"><strong>Writer Name:</strong></label>
+      <input
+        id="writerSearchTerm"
+        type="text"
+        placeholder="e.g. 'frn'"
+        style="margin-left: 10px; width: 250px; padding: 5px"
+      />
+
+      <br /><br />
+
+      <button
+        onclick="getWriterSuggestions()"
+        style="
+          width: 100%;
+          background-color: #16a34a;
+          color: white;
+          border: none;
+          padding: 10px;
+          border-radius: 6px;
+          font-weight: bold;
+          cursor: pointer;
+        "
+      >
+        🔍 Get Writer Suggestions
+      </button>
+
+      <div id="writerSuggestionsBox" style="margin-top: 15px"></div>
+    </div>
+
+    <script>
+      document.getElementById("fetchBtn").addEventListener("click", fetchMLC);
+
+      async function fetchMLC() {
+        const type = document.getElementById("searchType").value;
+        const value = document.getElementById("writerInput").value.trim();
+        const statusEl = document.getElementById("fetchStatus");
+
+        if (!value) {
+          alert("Please enter a value to search.");
+          return;
+        }
+
+        const formData = new FormData();
+        if (type === "ipi") formData.append("writerNameNumbers", value);
+        else formData.append("writerFullNames", value);
+
+        statusEl.innerText = "⏳ Fetching data...";
+
+        try {
+          const res = await fetch(`${backend}/fetch/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (!res.ok) throw new Error(data.error || "Request failed");
+
+          // Build preview table
+          const tableHTML = `
+      <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+        <thead><tr>${data.columns
+          .map((c) => `<th>${c}</th>`)
+          .join("")}</tr></thead>
+        <tbody>
+          ${data.data
+            .map(
+              (row) => `
+            <tr>${data.columns
+              .map((c) => `<td>${row[c] ?? ""}</td>`)
+              .join("")}</tr>
+          `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+
+          // Show status and preview
+          statusEl.innerHTML = `
+      ✅ ${data.message}<br>
+      <button onclick="window.open('${backend}${data.download_path}', '_blank')"
+              style="margin-top:8px;padding:6px 12px;background:#2563eb;color:white;border:none;border-radius:6px;cursor:pointer;">
+        ⬇️ Download Full CSV (${data.total_rows} rows)
+      </button>
+      <br><br><strong>Preview (first ${data.data.length} rows):</strong><br>
+      <div style="overflow-x:auto;max-height:400px;">${tableHTML}</div>
+    `;
+
+          // 🔽 STEP 3 — Auto-inject the generated CSV into File 1 or File 2
+          if (window.currentGenerateTarget) {
+            const filename = data.download_path.split("/").pop();
+
+            // Fetch the CSV blob from backend
+            const resp = await fetch(`${backend}${data.download_path}`);
+            const blob = await resp.blob();
+
+            // Create a File object and assign it to the correct input
+            const file = new File([blob], filename, { type: "text/csv" });
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            const fileInput = document.getElementById(
+              `file${currentGenerateTarget}`
+            );
+            fileInput.files = dt.files;
+
+            // Auto-load its columns (your existing function)
+            await autoLoadColumns(currentGenerateTarget);
+
+            // Add a small confirmation note
+            statusEl.insertAdjacentHTML(
+              "afterbegin",
+              `📥 Injected <b>${filename}</b> into File ${currentGenerateTarget} and loaded its columns.<br>`
+            );
+          }
+        } catch (err) {
+          statusEl.innerHTML = `❌ Error: ${err.message}`;
+        }
+      }
+    </script>
+
+    <script>
+      const backend = "https://holozoic-casandra-lated.ngrok-free.dev";
+      let latestDownloadPath = null;
+
+      // 🔹 Render checkbox list
+      function renderCheckboxList(containerId, columns) {
+        const container = document.getElementById(containerId);
+        container.innerHTML = "";
+        columns.forEach((col) => {
+          const label = document.createElement("label");
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.value = col;
+          label.appendChild(checkbox);
+          label.append(" " + col);
+          container.appendChild(label);
+        });
+      }
+
+      // 🔹 Automatically load columns when file uploaded
+      async function autoLoadColumns(n) {
+        const fileInput = document.getElementById(`file${n}`);
+        const compareSelect = document.getElementById(`col${n}`);
+        const containerId = `display_col${n}_container`;
+
+        if (!fileInput.files.length) return;
+
+        const formData = new FormData();
+        formData.append("file", fileInput.files[0]);
+        compareSelect.innerHTML = "<option>Loading...</option>";
+
+        try {
+          const res = await fetch(`${backend}/columns/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          compareSelect.innerHTML = "";
+          data.columns.forEach((col) => {
+            const opt = document.createElement("option");
+            opt.text = col;
+            opt.value = col;
+            compareSelect.add(opt);
+          });
+          renderCheckboxList(containerId, data.columns);
+        } catch (err) {
+          console.error(err);
+          alert("⚠️ Failed to load columns. Check your FastAPI server.");
+        }
+      }
+
+      // 🔹 Compare and show results
+      async function compare() {
+        const file1 = document.getElementById("file1").files[0];
+        const file2 = document.getElementById("file2").files[0];
+        const type1 = document.getElementById("type1").value;
+        const type2 = document.getElementById("type2").value;
+        const col1 = document.getElementById("col1").value;
+        const col2 = document.getElementById("col2").value;
+
+        const display_col1 = Array.from(
+          document.querySelectorAll("#display_col1_container input:checked")
+        ).map((c) => c.value);
+        const display_col2 = Array.from(
+          document.querySelectorAll("#display_col2_container input:checked")
+        ).map((c) => c.value);
+
+        if (!file1 || !file2 || !col1 || !col2 || !type1 || !type2) {
+          alert(
+            "Please upload both files, select file types, and choose columns."
+          );
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("file1", file1);
+        formData.append("file2", file2);
+        formData.append("type1", type1);
+        formData.append("type2", type2);
+        formData.append("col1", col1);
+        formData.append("col2", col2);
+        formData.append("display_col1", display_col1.join(","));
+        formData.append("display_col2", display_col2.join(","));
+
+        document.getElementById("status").innerText =
+          "⏳ Comparing files... Please wait.";
+
+        try {
+          const res = await fetch(`${backend}/compare/`, {
+            method: "POST",
+            body: formData,
+          });
+          if (!res.ok) throw new Error("Comparison failed.");
+          const data = await res.json();
+          latestDownloadPath = data.download_path;
+          renderTable(data.columns, data.data);
+
+          document.getElementById("status").innerHTML = `
+            ✅ <span style='color:green'>Comparison complete!</span><br><br>
+            <b>File 1 unique:</b> ${data.file1_unique_count} values<br>
+            <b>File 2 unique:</b> ${data.file2_unique_count} values<br>
+            <b>Both :</b> ${data.both_count} values<br><br>
+            <button onclick="downloadCSV()" 
+                    style="margin-left:15px;padding:6px 12px;border:none;background:#2563eb;color:white;border-radius:6px;cursor:pointer;">
+              ⬇️ Download CSV
+            </button>
+          `;
+        } catch (err) {
+          console.error(err);
+          document.getElementById("status").innerHTML =
+            "❌ <span style='color:red'>Error during comparison. Check console.</span>";
+        }
+      }
+
+      // 🔹 Download CSV
+      function downloadCSV() {
+        if (!latestDownloadPath)
+          return alert("No CSV available to download yet.");
+        const filename = latestDownloadPath.split("/").pop();
+        window.open(`${backend}/download/${filename}`, "_blank");
+      }
+
+      // 🔹 Render results table
+      function renderTable(columns, rows) {
+        const container = document.getElementById("preview");
+        container.innerHTML = "";
+
+        if (!rows.length) {
+          container.innerHTML = "<p>No results to display.</p>";
+          return;
+        }
+
+        const table = document.createElement("table");
+        const thead = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        columns.forEach((col) => {
+          const th = document.createElement("th");
+          th.textContent = col;
+          headerRow.appendChild(th);
+        });
+        thead.appendChild(headerRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        rows.forEach((row) => {
+          const tr = document.createElement("tr");
+          columns.forEach((col) => {
+            const td = document.createElement("td");
+            td.textContent = row[col] ?? "";
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        container.appendChild(table);
+      }
+    </script>
+    <!-- 🔹 Combined IPI + Name Fetch and Diff -->
+    <div
+      style="
+        margin-top: 40px;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        padding: 20px;
+      "
+    >
+      <h3>🧩 Compare IPI vs Name (Counts + Diff)</h3>
+
+      <label><strong>Writer IPI:</strong></label>
+      <input
+        id="writerIpi"
+        type="text"
+        placeholder="e.g. 00696252411"
+        style="width: 250px; padding: 5px; margin-left: 10px"
+      />
+
+      <br /><br />
+
+      <label><strong>Writer Name:</strong></label>
+      <input
+        id="writerName"
+        type="text"
+        placeholder="e.g. PEDRO TORRUELLAS"
+        style="width: 250px; padding: 5px; margin-left: 10px"
+      />
+
+      <br /><br />
+
+      <button
+        onclick="fullCompare()"
+        style="
+          width: 100%;
+          background-color: #2563eb;
+          color: white;
+          border: none;
+          padding: 10px;
+          border-radius: 6px;
+          font-weight: bold;
+          cursor: pointer;
+        "
+      >
+        🔢 Run Full Compare
+      </button>
+
+      <div id="compareResult" style="margin-top: 15px; font-size: 0.9rem"></div>
+    </div>
+
+    <div class="box" style="margin-top: 30px">
+      <h3>🎤 Search Artist Works</h3>
+
+      <label><strong>Search Type:</strong></label>
+      <select id="artistSearchType">
+        <option value="ipi">Writer IPI</option>
+        <option value="name">Writer Name</option>
+      </select>
+
+      <br /><br />
+      <label><strong>Enter Value:</strong></label>
+      <input
+        id="artistSearchValue"
+        type="text"
+        placeholder="e.g. 00696252411 or PEDRO TORRUELLAS"
+        style="width: 100%; padding: 6px; margin-top: 4px"
+      />
+
+      <br /><br />
+      <button
+        onclick="searchArtist()"
+        style="
+          width: 100%;
+          padding: 10px;
+          background: #2563eb;
+          color: white;
+          border: none;
+          border-radius: 6px;
+          font-weight: bold;
+        "
+      >
+        🔍 Search Works
+      </button>
+
+      <div
+        id="artistSearchResult"
+        style="margin-top: 15px; font-size: 0.9rem"
+      ></div>
+    </div>
+
+    <script>
+      async function fullCompare() {
+        const ipi = document.getElementById("writerIpi").value.trim();
+        const name = document.getElementById("writerName").value.trim();
+        const resultEl = document.getElementById("compareResult");
+
+        if (!ipi || !name) {
+          alert("Please enter both the Writer IPI and Writer Name.");
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("writerNameNumbers", ipi);
+        formData.append("writerFullNames", name);
+
+        resultEl.innerText = "⏳ Running full comparison, please wait...";
+
+        try {
+          const res = await fetch(`${backend}/fetch/fullcompare/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (!res.ok) throw new Error(data.error || "Comparison failed");
+
+          resultEl.innerHTML = `
+      <b>Writer IPI:</b> ${data.writerNameNumbers}<br>
+      <b>Writer Name:</b> ${data.writerFullNames}<br><br>
+      📊 <b>Total IPI Works:</b> ${data.total_ipi}<br>
+      📊 <b>Total Name Works:</b> ${data.total_name}<br>
+      🟢 <b>In Both:</b> ${data.in_both_count}<br>
+      📘 <b>Only in IPI:</b> ${data.only_in_ipi_count}<br>
+      🧾 <b>Only in Name:</b> ${data.only_in_name_count}<br><br>
+      <details><summary>📘 View some only in IPI</summary><pre>${data.only_in_ipi.join(
+        "\n"
+      )}</pre></details>
+      <details><summary>🧾 View some only in Name</summary><pre>${data.only_in_name.join(
+        "\n"
+      )}</pre></details>
+      <br>
+      <b>📁 CSV Files:</b><br>
+      <a href="${backend}/download/${data.ipi_csv}" target="_blank">${
+            data.ipi_csv
+          }</a><br>
+      <a href="${backend}/download/${data.name_csv}" target="_blank">${
+            data.name_csv
+          }</a>
+    `;
+        } catch (err) {
+          resultEl.innerHTML = `❌ Error: ${err.message}`;
+        }
+      }
+
+      async function compareDiff() {
+        const ipiCsv = document.getElementById("ipiCsvName").value.trim();
+        const nameCsv = document.getElementById("nameCsvName").value.trim();
+        const resultEl = document.getElementById("diffResult");
+
+        if (!ipiCsv || !nameCsv) {
+          alert(
+            "Please enter both CSV file names (found in /generated folder)."
+          );
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("ipi_csv", ipiCsv);
+        formData.append("name_csv", nameCsv);
+
+        resultEl.innerText = "⏳ Comparing...";
+        const res = await fetch(`${backend}/fetch/diff/`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          resultEl.innerHTML = `❌ Error: ${data.error}`;
+          return;
+        }
+
+        resultEl.innerHTML = `
+      <b>Compare Column:</b> ${data.compare_column}<br>
+      ✅ In Both: ${data.in_both_count}<br>
+      📘 Only in IPI: ${data.only_in_ipi_count}<br>
+      🧾 Only in Name: ${data.only_in_name_count}<br><br>
+      <details><summary>📘 View only in IPI</summary><pre>${data.only_in_ipi.join(
+        "\n"
+      )}</pre></details>
+      <details><summary>🧾 View only in Name</summary><pre>${data.only_in_name.join(
+        "\n"
+      )}</pre></details>
+    `;
+      }
+      async function searchArtist() {
+        const type = document.getElementById("artistSearchType").value;
+        const value = document.getElementById("artistSearchValue").value.trim();
+        const resultEl = document.getElementById("artistSearchResult");
+
+        if (!value) {
+          alert("Please enter a Writer IPI or Name.");
+          return;
+        }
+
+        const formData = new FormData();
+        if (type === "ipi") formData.append("writerNameNumbers", value);
+        else formData.append("writerFullNames", value);
+
+        formData.append("save_csv", "false");
+
+        resultEl.innerHTML = "⏳ Searching works...";
+
+        try {
+          const res = await fetch(`${backend}/search/artist/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          // 🧱 SAFEGUARD: if the backend returned an error
+          if (!res.ok || data.error) {
+            resultEl.innerHTML = `❌ Error from backend:<br><pre>${
+              data.error || JSON.stringify(data, null, 2)
+            }</pre>`;
+            return;
+          }
+
+          // 🧱 SAFEGUARD: check if required fields exist
+          if (!data.columns || !data.preview) {
+            resultEl.innerHTML = `⚠️ Unexpected response:<br><pre>${JSON.stringify(
+              data,
+              null,
+              2
+            )}</pre>`;
+            return;
+          }
+
+          // ✅ Safe to render table
+          const table = `
+            <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+              <thead><tr>${data.columns
+                .map((c) => `<th>${c}</th>`)
+                .join("")}</tr></thead>
+              <tbody>${data.preview
+                .map(
+                  (r) =>
+                    `<tr>${data.columns
+                      .map((c) => `<td>${r[c] ?? ""}</td>`)
+                      .join("")}</tr>`
+                )
+                .join("")}</tbody>
+            </table>
+          `;
+
+          resultEl.innerHTML = `
+            ✅ ${data.message}<br>
+            <b>Total Works:</b> ${data.total}<br><br>
+            <button onclick="window.open('${backend}${data.download_path}', '_blank')" 
+                    style="padding:6px 12px;background:#2563eb;color:white;border:none;border-radius:6px;cursor:pointer;">
+              ⬇️ Download Full CSV
+            </button>
+            <br><br>
+            <details open>
+              <summary>Preview (first 50 works)</summary>
+              <div style="overflow-x:auto;max-height:400px;margin-top:6px;">${table}</div>
+            </details>
+          `;
+        } catch (err) {
+          resultEl.innerHTML = `❌ Error: ${err.message}`;
+        }
+      }
+
+    async function getWriterSuggestions() {
+      const searchTermEl = document.getElementById("writerSearchTerm");
+      const searchTerm = (searchTermEl?.value || "").trim();   // ← define it here
+      const box = document.getElementById("writerSuggestionsBox");
+
+      if (!searchTerm) {
+        alert("Please enter a writer name.");
+        return;
+      }
+
+      box.innerHTML = "⏳ Searching suggestions...";
+
+      try {
+        const formData = new FormData();
+        formData.append("searchTerm", searchTerm);             // ← use same variable
+
+        const res = await fetch(`${backend}/search/writer/suggestions/`, {
+          method: "POST",
+          body: formData
+        });
+        const data = await res.json();
+
+        if (!res.ok) throw new Error(data.error || "Failed to get suggestions");
+        if (!data.results || !data.results.length) {
+          box.innerHTML = `⚠️ No suggestions found for "<b>${searchTerm}</b>".`;
+          return;
+        }
+
+        // Load counts (sequential; can parallelize later)
+        const resultsWithCounts = [];
+        for (const writerName of data.results) {
+          try {
+            const fd = new FormData();
+            fd.append("writerFullNames", writerName);
+            const wRes = await fetch(`${backend}/search/artist/`, { method: "POST", body: fd });
+            const wData = await wRes.json();
+            const total = wData.total ?? 0;
+            resultsWithCounts.push({ name: writerName, total });
+          } catch {
+            resultsWithCounts.push({ name: writerName, total: "?" });
+          }
+        }
+
+        box.innerHTML = `
+          <h3>🧠 Suggestions for "${searchTerm}"</h3>
+          <div style="max-height:220px;overflow:auto;border:1px solid #ddd;padding:8px;border-radius:6px;">
+            ${resultsWithCounts.map(s => `
+              <label style="display:block;margin:6px 0;">
+                <input type="checkbox" name="writerSelect" value="${s.name}">
+                🎵 ${s.name} — <b>${s.total}</b> works
+              </label>
+            `).join("")}
+          </div>
+          <br>
+          <button onclick="searchSelectedWriters()"
+                  style="padding:8px 12px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;">
+            🔍 Fetch Selected Works
+          </button>
+        `;
+      } catch (err) {
+        box.innerHTML = `❌ Error: ${err.message}`;
+      }
+    }
+
+      // 🔁 Run /search/artist/ for selected writers (reuse working preview table logic)
+      async function searchSelectedWriters() {
+        const selected = [...document.querySelectorAll("input[name='writerSelect']:checked")].map(cb => cb.value);
+        if (!selected.length) return alert("Please select at least one writer.");
+
+        for (const name of selected) {
+          await searchArtistFromSuggestion(name);
+        }
+      }
+
+      // ⚙️ Reuse your existing working table logic from 🎤 Search Artist Works
+      async function searchArtistFromSuggestion(writerName) {
+        const formData = new FormData();
+        formData.append("writerFullNames", writerName);
+
+        const res = await fetch(`${backend}/search/artist/`, { method: "POST", body: formData });
+        const data = await res.json();
+
+        if (!data.columns || !data.preview) {
+          console.warn("⚠️ No preview data returned:", data);
+          alert(data.message || `✅ CSV created for ${writerName}, but no preview available.`);
+          return;
+        }
+
+        const previewRows = data.preview.slice(0, 10);
+
+        const preview = document.getElementById("preview");
+        let tableHTML = `
+          <h3>🎤 Works for ${writerName}</h3>
+          <p>Total: ${data.total || data.preview.length || 0} works (showing first 10)</p>
+          <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+            <thead><tr>${data.columns.map(c => `<th>${c}</th>`).join("")}</tr></thead>
+            <tbody>${previewRows.map(r => `
+              <tr>${data.columns.map(c => `<td>${r[c] ?? ""}</td>`).join("")}</tr>
+            `).join("")}</tbody>
+          </table>
+          <br>
+          <a href="${backend}${data.download_path}" target="_blank" style="text-decoration:none;">
+            ⬇️ Download Full CSV
+          </a>
+          <hr>
+        `;
+        preview.innerHTML = tableHTML + preview.innerHTML;
+      }
+
+    </script>
+  </body>
+</html>

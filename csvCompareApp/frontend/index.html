@@ -85,6 +85,7 @@
     <h1>Audit Tool</h1>
 
     <!-- File 1 -->
+    <!-- File 1 -->
     <div class="box">
       <h2>File 1</h2>
 
@@ -105,24 +106,25 @@
           accept=".csv"
           onchange="autoLoadColumns(1)"
         />
+        <!-- Filtering UI -->
+        <div id="file1-filter-section" style="margin-top: 15px; display: none;">
+          <h4>🧮 Filter Uploaded CSV</h4>
 
-        <div id="file1-column-choice" style="margin-top: 10px">
-          <label>Choose column for comparison:</label><br />
-          <input
-            type="radio"
-            id="file1-writer"
-            name="file1-column"
-            value="writerName"
-          />
-          <label for="file1-writer">Writer Name</label><br />
-          <input
-            type="radio"
-            id="file1-ipi"
-            name="file1-column"
-            value="ipiNumber"
-          />
-          <label for="file1-ipi">IPI Number</label>
+          <label>Select Column to Filter:</label>
+          <select id="file1-filter-column" onchange="loadUniqueValues(1)"></select>
+
+          <div id="file1-filter-values" style="margin-top: 10px;"></div>
+
+          <button
+            onclick="applyFilter(1)"
+            style="margin-top:10px; background-color:#2563eb; color:white; border:none; padding:8px; border-radius:6px; cursor:pointer;"
+          >
+            ✅ Apply Filter
+          </button>
+
+          <div id="file1-filter-status" style="margin-top:10px;"></div>
         </div>
+
       </div>
 
       <!-- Step 3: Generate CSV Option -->
@@ -174,7 +176,7 @@
         <div id="file1-generate-status" style="margin-top: 10px"></div>
       </div>
 
-      <!-- Step 4: Rest of your existing UI -->
+      <!-- Step 4: Existing UI -->
       <label>File Type:</label>
       <select id="type1">
         <option value="">Select Type</option>
@@ -583,6 +585,7 @@
       }
 
       // 🔹 Automatically load columns when file uploaded
+      // 🔹 Automatically load columns when file uploaded
       async function autoLoadColumns(n) {
         const fileInput = document.getElementById(`file${n}`);
         const compareSelect = document.getElementById(`col${n}`);
@@ -595,11 +598,13 @@
         compareSelect.innerHTML = "<option>Loading...</option>";
 
         try {
+          // 🔸 1. Load columns (for comparison)
           const res = await fetch(`${backend}/columns/`, {
             method: "POST",
             body: formData,
           });
           const data = await res.json();
+
           compareSelect.innerHTML = "";
           data.columns.forEach((col) => {
             const opt = document.createElement("option");
@@ -608,11 +613,191 @@
             compareSelect.add(opt);
           });
           renderCheckboxList(containerId, data.columns);
+
+          // 🔸 2. If user chose "Upload CSV" mode → show filtering section
+          const fileOption = document.getElementById(`file${n}-option`).value;
+          if (fileOption === "upload") {
+            setupFilterSection(n, data.columns);
+          }
         } catch (err) {
           console.error(err);
           alert("⚠️ Failed to load columns. Check your FastAPI server.");
         }
       }
+        // 🔹 Create the filter section dynamically
+      function setupFilterSection(n, columns) {
+      // Reference the existing HTML section
+      const filterSection = document.getElementById(`file${n}-filter-section`);
+      if (!filterSection) return;
+
+      // Make it visible
+      filterSection.style.display = "block";
+
+      // Populate the column dropdown
+      const select = document.getElementById(`file${n}-filter-column`);
+      select.innerHTML = columns.map(c => `<option value="${c}">${c}</option>`).join("");
+
+      // Clear previous checkbox list
+      const valuesContainer = document.getElementById(`file${n}-filter-values`);
+      valuesContainer.innerHTML = "";
+    }
+
+      // 🔹 Filter list by search term
+      function filterFilterValues(n) {
+        const search = document.getElementById(`file${n}-filter-search`).value.toLowerCase();
+        const labels = document.querySelectorAll(`#file${n}-filter-list label`);
+        labels.forEach(label => {
+          const text = label.textContent.toLowerCase();
+          label.style.display = text.includes(search) ? "block" : "none";
+        });
+      }
+      // 🔹 Select or deselect all values
+      function selectAllFilterValues(n, checked) {
+        document.querySelectorAll(`#file${n}-filter-list input[type='checkbox']`)
+          .forEach(cb => cb.checked = checked);
+      }
+
+      // 🔹 Load unique values for the selected column
+      // 🔹 Load all unique values for the selected column
+      // 🔹 Load all unique values for the selected column (with search + select all)
+      // 🔹 Load all unique values for the selected column and display them in a box
+      async function loadUniqueValues(n) {
+        const fileInput = document.getElementById(`file${n}`);
+        const col = document.getElementById(`file${n}-filter-column`).value;
+        const container = document.getElementById(`file${n}-filter-values`);
+
+        if (!fileInput.files.length) {
+          alert("Please upload a CSV first.");
+          return;
+        }
+
+        container.innerHTML = "⏳ Loading unique values...";
+
+        const formData = new FormData();
+        formData.append("csv_file", fileInput.files[0]);
+        formData.append("column_name", col);
+
+        try {
+          const res = await fetch(`${backend}/filter/upload/values/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (!res.ok || data.error) throw new Error(data.error || "Failed to load values.");
+
+          const uniqueVals = data.unique_values || [];
+          if (!uniqueVals.length) {
+            container.innerHTML = `⚠️ No values found in "<b>${col}</b>".`;
+            return;
+          }
+
+          // 🧩 Build the value selection box
+          container.innerHTML = `
+            <h4 style="margin-top:12px;">📋 Values to filter the CSV (click to select):</h4>
+            
+            <!-- Search box -->
+            <input id="file${n}-filter-search" type="text" placeholder="🔍 Search value..." 
+                  onkeyup="filterFilterValues(${n})"
+                  style="width:100%;margin-bottom:6px;padding:6px;border:1px solid #ddd;border-radius:6px;" />
+
+            <!-- Values box -->
+            <div id="file${n}-filter-list" 
+                style="max-height:250px;overflow-y:auto;border:1px solid #ddd;padding:8px;
+                        border-radius:6px;background:#f9fafb;box-shadow:inset 0 1px 3px rgba(0,0,0,0.05);">
+              ${uniqueVals.map(v => `
+                <label style="display:block;margin:3px 0;cursor:pointer;">
+                  <input type="checkbox" value="${v}">
+                  ${v || "<i>(blank)</i>"}
+                </label>
+              `).join("")}
+            </div>
+
+            <!-- Control buttons -->
+            <div style="margin-top:10px;">
+              <button onclick="selectAllFilterValues(${n}, true)"
+                      style="padding:5px 10px;background:#22c55e;color:white;border:none;
+                            border-radius:5px;cursor:pointer;margin-right:6px;">
+                ✅ Select All
+              </button>
+              <button onclick="selectAllFilterValues(${n}, false)"
+                      style="padding:5px 10px;background:#ef4444;color:white;border:none;
+                            border-radius:5px;cursor:pointer;">
+                ❌ Deselect All
+              </button>
+            </div>
+          `;
+        } catch (err) {
+          container.innerHTML = `❌ Error loading values: ${err.message}`;
+        }
+      }
+
+
+
+
+      // 🔹 Apply the filter and show preview
+      // 🔹 Apply the selected filter values to generate a new CSV
+      // async function applyFilter(n) {
+      //   const fileInput = document.getElementById(`file${n}`);
+      //   const col = document.getElementById(`file${n}-filter-column`).value;
+      //   const selected = [...document.querySelectorAll(`#file${n}-filter-list input:checked`)]
+      //     .map(cb => cb.value);
+
+      //   if (!selected.length) {
+      //     alert("Please select at least one value before applying the filter.");
+      //     return;
+      //   }
+
+      //   const formData = new FormData();
+      //   formData.append("csv_file", fileInput.files[0]);
+      //   formData.append("column_name", col);
+      //   formData.append("selected_values", selected.join(","));
+
+      //   const statusEl = document.getElementById(`file${n}-filter-status`);
+      //   statusEl.innerHTML = "⏳ Filtering data...";
+
+      //   try {
+      //     const res = await fetch(`${backend}/filter/upload/apply/`, {
+      //       method: "POST",
+      //       body: formData,
+      //     });
+      //     const data = await res.json();
+
+      //     if (!res.ok || data.error) throw new Error(data.error || "Filter failed");
+
+      //     // ✅ Build preview table (highlight the filtered column)
+      //     const tableHTML = `
+      //       <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+      //         <thead>
+      //           <tr>${data.columns.map(c => 
+      //             `<th style="${c === col ? 'background:#fde047;color:#111;' : ''}">${c}</th>`
+      //           ).join("")}</tr>
+      //         </thead>
+      //         <tbody>
+      //           ${data.preview.map(row => 
+      //             `<tr>${data.columns.map(c => 
+      //               `<td style="${c === col ? 'background:#fff8dc;' : ''}">${row[c] ?? ""}</td>`
+      //             ).join("")}</tr>`
+      //           ).join("")}
+      //         </tbody>
+      //       </table>`;
+
+      //     // ✅ Show message + download link + preview
+      //     statusEl.innerHTML = `
+      //       <div style="margin-bottom:8px;">${data.message}</div>
+      //       <a href="${backend}${data.download_path}" target="_blank" 
+      //         style="display:inline-block;margin-bottom:10px;color:#2563eb;font-weight:bold;text-decoration:none;">
+      //         ⬇️ Download Filtered CSV
+      //       </a>
+      //       <div style="max-height:400px;overflow:auto;">${tableHTML}</div>
+      //     `;
+      //   } catch (err) {
+      //     statusEl.innerHTML = `❌ Error: ${err.message}`;
+      //   }
+      // }
+
+
+
 
       // 🔹 Compare and show results
       async function compare() {
@@ -1091,6 +1276,125 @@
         `;
         preview.innerHTML = tableHTML + preview.innerHTML;
       }
+
+      async function loadCsvColumns(fileInputId) {
+        const fileInput = document.getElementById(fileInputId);
+        const formData = new FormData();
+        formData.append("csv_file", fileInput.files[0]);
+        
+        console.log("📤 Sending to /filter/upload/values/:", col, fileInput.files[0]);
+
+        const res = await fetch(`${backend}/filter/upload/columns/`, {
+          method: "POST",
+          body: formData
+        });
+        const data = await res.json();
+
+        const colSelect = document.getElementById("filter-column");
+        colSelect.innerHTML = data.columns
+          .map(c => `<option value="${c}">${c}</option>`)
+          .join("");
+        
+        
+        console.log("✅ Received:", data);
+
+      }
+
+      // async function loadUniqueValues(fileInputId) {
+      //   const fileInput = document.getElementById(fileInputId);
+      //   const col = document.getElementById("filter-column").value;
+
+      //   const formData = new FormData();
+      //   formData.append("csv_file", fileInput.files[0]);
+      //   formData.append("column_name", col);
+
+      //   const res = await fetch(`${backend}/filter/upload/values/`, {
+      //     method: "POST",
+      //     body: formData
+      //   });
+      //   const data = await res.json();
+
+      //   const container = document.getElementById("filter-values");
+      //   container.innerHTML = data.unique_values
+      //     .map(v => `<label><input type="checkbox" value="${v}"> ${v}</label><br>`)
+      //     .join("");
+      // }
+
+      async function applyFilter(n) {
+        const fileInput = document.getElementById(`file${n}`);
+        const colEl = document.getElementById(`file${n}-filter-column`);
+        const statusEl = document.getElementById(`file${n}-filter-status`);
+
+        // 🧱 Safety: check all elements exist
+        if (!fileInput) return alert(`❌ File input file${n} not found.`);
+        if (!colEl) return alert(`❌ Filter column selector not found. Try re-uploading the CSV.`);
+
+        const col = colEl.value;
+        if (!col) {
+          alert("⚠️ Please select a column to filter.");
+          return;
+        }
+
+        const selected = [...document.querySelectorAll(`#file${n}-filter-values input:checked`)].map(cb => cb.value);
+        if (!selected.length) {
+          alert("⚠️ Please select at least one value before applying the filter.");
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("csv_file", fileInput.files[0]);
+        formData.append("column_name", col);
+        formData.append("selected_values", selected.join("|||"));
+
+        statusEl.innerHTML = "⏳ Filtering data...";
+
+        try {
+          const res = await fetch(`${backend}/filter/upload/apply/`, {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (!res.ok || data.error) throw new Error(data.error || "Filter failed");
+
+          if (!data.preview?.length) {
+            statusEl.innerHTML = `⚠️ No rows found for the selected filter in <b>${col}</b>.`;
+            return;
+          }
+
+          // ✅ Build preview table
+          const tableHTML = `
+            <table border="1" style="border-collapse:collapse;width:100%;font-size:0.85rem;">
+              <thead>
+                <tr>${data.columns.map(c =>
+                  `<th style="${c === col ? 'background:#fde047;color:#111;' : ''}">${c}</th>`
+                ).join("")}</tr>
+              </thead>
+              <tbody>
+                ${data.preview.map(row =>
+                  `<tr>${data.columns.map(c =>
+                    `<td style="${c === col ? 'background:#fff8dc;' : ''}">${row[c] ?? ""}</td>`
+                  ).join("")}</tr>`
+                ).join("")}
+              </tbody>
+            </table>`;
+
+          // ✅ Show preview + download link
+          statusEl.innerHTML = `
+            <div style="margin-bottom:8px;">${data.message}</div>
+            <a href="${backend}${data.download_path}" target="_blank"
+              style="display:inline-block;margin-bottom:10px;color:#2563eb;font-weight:bold;text-decoration:none;">
+              ⬇️ Download Filtered CSV
+            </a>
+            <div style="max-height:400px;overflow:auto;">${tableHTML}</div>
+          `;
+        } catch (err) {
+          statusEl.innerHTML = `❌ Error: ${err.message}`;
+        }
+      }
+
+
+
 
     </script>
   </body>

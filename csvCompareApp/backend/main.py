@@ -10,9 +10,15 @@ import time
 from typing import List, Optional
 from fastapi.staticfiles import StaticFiles
 
+from module.filter_upload_csv import router as filter_upload_router
+
+
+
 
 
 app = FastAPI(title="CSV Comparison Backend")
+
+app.include_router(filter_upload_router)
 
 # 👇 Define the absolute path to your frontend folder
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
