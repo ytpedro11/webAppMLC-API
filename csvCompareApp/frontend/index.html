@@ -1388,10 +1388,34 @@
             </a>
             <div style="max-height:400px;overflow:auto;">${tableHTML}</div>
           `;
+
+          // 🔄 Automatically replace uploaded file with filtered CSV
+          const resp = await fetch(`${backend}${data.download_path}`);
+          const blob = await resp.blob();
+          const filteredFile = new File(
+            [blob],
+            data.download_path.split("/").pop(),
+            { type: "text/csv" }
+          );
+          const dt = new DataTransfer();
+          dt.items.add(filteredFile);
+          fileInput.files = dt.files;
+
+          // 💬 Confirmation in UI
+          statusEl.insertAdjacentHTML(
+            "beforeend",
+            `<p style="margin-top:8px;color:#16a34a;font-weight:bold;">
+              ✅ Filtered file loaded into File ${n} for comparison.
+            </p>`
+          );
+
+          console.log(`✅ Filtered file injected into File ${n} input for comparison`);
         } catch (err) {
           statusEl.innerHTML = `❌ Error: ${err.message}`;
+          console.error("⚠️ applyFilter() failed:", err);
         }
       }
+
 
 
 
