@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Spotify Artist Search</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+        background: radial-gradient(circle at top, #111d3a, #050912);
+        color: #0f172a;
+        min-height: 100vh;
+      }
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        background: radial-gradient(circle at 20% 20%, rgba(29, 185, 84, 0.3), transparent 45%),
+          radial-gradient(circle at 80% 0%, rgba(30, 64, 175, 0.35), transparent 50%);
+        z-index: 0;
+        pointer-events: none;
+      }
+      main {
+        position: relative;
+        z-index: 1;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 32px;
+        padding: 48px 16px;
+      }
+      .card {
+        width: min(700px, 100%);
+        background: rgba(255, 255, 255, 0.95);
+        border-radius: 28px;
+        padding: 40px;
+        box-shadow: 0 30px 70px rgba(5, 9, 18, 0.45);
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        backdrop-filter: blur(10px);
+      }
+      #discographyView {
+        width: min(1100px, 100%);
+        background: rgba(255, 255, 255, 0.98);
+        border-radius: 28px;
+        padding: 40px;
+        box-shadow: 0 40px 90px rgba(5, 9, 18, 0.55);
+        display: none;
+      }
+      body.show-discography {
+        overflow-y: auto;
+      }
+      body.show-discography main {
+        justify-content: flex-start;
+        align-items: center;
+      }
+      body.show-discography #discographyView {
+        display: block;
+      }
+      body.show-discography #searchView {
+        display: none;
+      }
+      h1 {
+        margin: 0 0 8px;
+        color: #1db954;
+        font-size: 2.4rem;
+      }
+      p.lead {
+        margin: 0 0 32px;
+        color: #475569;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        color: #0f172a;
+        margin-bottom: 8px;
+      }
+      input {
+        width: 100%;
+        padding: 14px 14px;
+        border-radius: 14px;
+        border: 1px solid #d4def5;
+        font-size: 1rem;
+        margin-bottom: 18px;
+        background: #f8fbff;
+        transition: border 0.2s ease, box-shadow 0.2s ease;
+      }
+      input:focus {
+        outline: none;
+        border-color: #1db954;
+        box-shadow: 0 0 0 3px rgba(29, 185, 84, 0.15);
+      }
+      button {
+        width: 100%;
+        padding: 14px 16px;
+        border: none;
+        border-radius: 16px;
+        font-size: 1.05rem;
+        font-weight: 600;
+        cursor: pointer;
+        background: linear-gradient(135deg, #1db954, #16a34a);
+        color: #fff;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+        box-shadow: none;
+        transform: none;
+      }
+      button:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: 0 10px 25px rgba(22, 163, 74, 0.35);
+      }
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin-top: 18px;
+      }
+      .status-pill.ready {
+        background: rgba(22, 163, 74, 0.12);
+        color: #15803d;
+      }
+      .status-pill.error {
+        background: rgba(220, 38, 38, 0.15);
+        color: #b91c1c;
+      }
+      .results {
+        margin-top: 30px;
+        border-top: 1px solid #e2e8f0;
+        padding-top: 24px;
+      }
+      .results h2 {
+        margin: 0 0 8px;
+        font-size: 1.4rem;
+        color: #0f172a;
+      }
+      .artist-grid {
+        margin-top: 18px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 18px;
+      }
+      .artist-card {
+        background: #f9fbff;
+        border-radius: 20px;
+        padding: 16px;
+        border: 1px solid #e3e9f8;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .artist-card img {
+        width: 100%;
+        height: 160px;
+        object-fit: cover;
+        border-radius: 16px;
+        background: #d1d9ee;
+      }
+      .artist-name {
+        font-size: 1.1rem;
+        font-weight: 700;
+        margin: 0;
+      }
+      .stat-row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.9rem;
+        color: #475569;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        background: rgba(15, 23, 42, 0.07);
+        color: #0f172a;
+      }
+      .genres {
+        font-size: 0.85rem;
+        color: #475569;
+      }
+      .spotify-link {
+        align-self: flex-start;
+        text-decoration: none;
+        font-weight: 600;
+        color: #1d4ed8;
+        font-size: 0.9rem;
+      }
+      .spotify-link:hover {
+        text-decoration: underline;
+      }
+      .discography-btn {
+        width: 100%;
+        margin-top: 6px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        border: 1px solid #1db954;
+        background: transparent;
+        color: #1db954;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      .discography-btn:hover {
+        background: #1db954;
+        color: #fff;
+      }
+      .discography-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 16px;
+      }
+      .discography-actions {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .discography-label {
+        margin: 0;
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        letter-spacing: 1px;
+        color: #94a3b8;
+      }
+      .discography-header h2 {
+        margin: 4px 0 6px;
+        font-size: 2rem;
+        color: #0f172a;
+      }
+      #discographyStatus {
+        margin: 0;
+        font-size: 0.95rem;
+        color: #475569;
+      }
+      .back-btn,
+      .audit-btn {
+        border: 1px solid #d1d9ee;
+        background: transparent;
+        color: #0f172a;
+        border-radius: 999px;
+        padding: 10px 16px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      .back-btn:hover,
+      .audit-btn:hover {
+        background: #0f172a;
+        color: #fff;
+      }
+      .audit-btn {
+        border-color: #1db954;
+        color: #1db954;
+      }
+      .audit-btn:hover {
+        background: #1db954;
+        color: #fff;
+      }
+      .audit-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        background: transparent;
+        color: #1db954;
+      }
+      .discography-group {
+        margin-top: 28px;
+      }
+      .discography-group h3 {
+        margin: 0 0 14px;
+        color: #0f172a;
+        font-size: 1.35rem;
+      }
+      .disc-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 18px;
+      }
+      .disc-card {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 16px;
+        border-radius: 18px;
+        border: 1px solid #e2e8f0;
+        background: #fefefe;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      }
+      .disc-card img {
+        width: 100%;
+        height: 200px;
+        object-fit: cover;
+        border-radius: 14px;
+        background: #d1d9ee;
+      }
+      .disc-name {
+        margin: 0;
+        font-weight: 700;
+        color: #0f172a;
+        font-size: 1.05rem;
+      }
+      .disc-meta {
+        margin: 0;
+        font-size: 0.9rem;
+        color: #475569;
+      }
+      .audit-modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 9, 18, 0.8);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        z-index: 20;
+      }
+      .audit-modal.open {
+        display: flex;
+      }
+      .audit-modal .modal-content {
+        width: min(900px, 100%);
+        max-height: 90vh;
+        overflow: hidden;
+        background: #ffffff;
+        border-radius: 24px;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.4);
+      }
+      .modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .modal-header h3 {
+        margin: 0;
+        font-size: 1.5rem;
+        color: #0f172a;
+      }
+      #auditClose {
+        border: none;
+        background: rgba(15, 23, 42, 0.1);
+        border-radius: 999px;
+        width: 36px;
+        height: 36px;
+        font-size: 1.5rem;
+        cursor: pointer;
+      }
+      #auditClose:hover {
+        background: rgba(15, 23, 42, 0.2);
+      }
+      #auditStatus {
+        margin: 12px 0;
+        color: #475569;
+        font-size: 0.95rem;
+      }
+      #auditBody {
+        flex: 1;
+        overflow-y: auto;
+        padding-right: 10px;
+      }
+      .audit-section {
+        margin-bottom: 24px;
+      }
+      .audit-section h4 {
+        margin: 0 0 8px;
+        color: #0f172a;
+      }
+      .audit-release {
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 14px;
+        margin-bottom: 12px;
+      }
+      .audit-release h5 {
+        margin: 0 0 4px;
+        font-size: 1rem;
+        color: #0f172a;
+      }
+      .audit-release p {
+        margin: 0 0 8px;
+        font-size: 0.85rem;
+        color: #475569;
+      }
+      .audit-versions {
+        margin: 0;
+        padding-left: 18px;
+        color: #0f172a;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section id="searchView" class="card">
+        <h1>Spotify Artist Search</h1>
+        <p class="lead">
+          Search Spotify’s artist catalog directly via the backend `/spotify/search` endpoint and preview the metadata
+          returned by the official API.
+        </p>
+
+        <form id="spotifyForm">
+          <label for="searchValue">Artist</label>
+          <input id="searchValue" type="text" placeholder="e.g. Taylor Swift" />
+
+          <label for="resultLimit">Results Limit (1-25)</label>
+          <input id="resultLimit" type="number" min="1" max="25" value="5" />
+
+          <button type="submit" id="spotifyBtn">Search Artist</button>
+        </form>
+
+        <div id="status" class="status-pill" style="display:none;"></div>
+
+        <div id="results" class="results" style="display: none">
+          <h2>Preview</h2>
+          <p id="summary"></p>
+          <div id="tableWrapper"></div>
+        </div>
+      </section>
+      <section id="discographyView" class="discography-page">
+        <div class="discography-header">
+          <div>
+            <p class="discography-label">Discography</p>
+            <h2 id="discographyTitle">Selected Artist</h2>
+            <p id="discographyStatus"></p>
+          </div>
+          <div class="discography-actions">
+            <button id="discographyBack" class="back-btn">← Back to search</button>
+            <button id="auditArtistBtn" class="audit-btn" disabled>Audit Artist</button>
+          </div>
+        </div>
+        <div id="discographyContent"></div>
+      </section>
+    </main>
+    <div id="auditModal" class="audit-modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Audit Artist</h3>
+          <button id="auditClose" aria-label="Close audit results">×</button>
+        </div>
+        <p id="auditStatus"></p>
+        <div id="auditBody"></div>
+      </div>
+    </div>
+
+    <script>
+      const backend = "https://holozoic-casandra-lated.ngrok-free.dev";
+      const form = document.getElementById("spotifyForm");
+      const statusEl = document.getElementById("status");
+      const resultsEl = document.getElementById("results");
+      const summaryEl = document.getElementById("summary");
+      const tableWrapper = document.getElementById("tableWrapper");
+      const discographyView = document.getElementById("discographyView");
+      const discographyStatus = document.getElementById("discographyStatus");
+      const discographyContent = document.getElementById("discographyContent");
+      const discographyTitle = document.getElementById("discographyTitle");
+      const discographyBack = document.getElementById("discographyBack");
+      const auditBtn = document.getElementById("auditArtistBtn");
+      const auditModal = document.getElementById("auditModal");
+      const auditStatus = document.getElementById("auditStatus");
+      const auditBody = document.getElementById("auditBody");
+      const auditClose = document.getElementById("auditClose");
+      const submitBtn = document.getElementById("spotifyBtn");
+      const bodyEl = document.body;
+      let currentArtist = null;
+
+      discographyBack.addEventListener("click", () => {
+        bodyEl.classList.remove("show-discography");
+        discographyContent.innerHTML = "";
+        discographyStatus.textContent = "";
+        document.getElementById("searchView").style.display = "block";
+        currentArtist = null;
+        auditBtn.disabled = true;
+      });
+
+      auditBtn.addEventListener("click", () => {
+        if (!currentArtist) {
+          alert("Select an artist before running the audit.");
+          return;
+        }
+        runArtistAudit();
+      });
+
+      const closeAuditModal = () => {
+        auditModal.classList.remove("open");
+      };
+      auditClose.addEventListener("click", closeAuditModal);
+      auditModal.addEventListener("click", (event) => {
+        if (event.target === auditModal) closeAuditModal();
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const value = document.getElementById("searchValue").value.trim();
+        const limitInput = document.getElementById("resultLimit");
+        const limit = Math.max(1, Math.min(25, parseInt(limitInput.value, 10) || 5));
+
+        if (!value) {
+          alert("Please enter an artist name.");
+          return;
+        }
+
+        statusEl.style.display = "inline-flex";
+        statusEl.className = "status-pill";
+        statusEl.textContent = "⏳ Searching Spotify...";
+        resultsEl.style.display = "none";
+        submitBtn.disabled = true;
+
+        try {
+          const params = new URLSearchParams({ q: value, limit: String(limit) });
+          const res = await fetch(`${backend}/spotify/search?${params.toString()}`);
+          const data = await res.json();
+          if (!res.ok || data.error || data.detail) {
+            throw new Error(data.detail || data.error || "Request failed");
+          }
+
+          statusEl.textContent = "✅ Results ready";
+          statusEl.classList.add("ready");
+          summaryEl.textContent = `Found ${data.count} artist${data.count === 1 ? "" : "s"} for “${data.query}”.`;
+          const artists = data.results || [];
+          tableWrapper.innerHTML = buildArtistCards(artists);
+          attachDiscographyHandlers(artists);
+          resultsEl.style.display = "block";
+        } catch (error) {
+          statusEl.classList.add("error");
+          statusEl.textContent = `❌ ${error.message}`;
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      function buildArtistCards(artists) {
+        if (!artists.length) {
+          return "<p>No artists found for this search.</p>";
+        }
+        const rows = artists
+          .map((artist) => {
+            const followers =
+              typeof artist.followers === "number"
+                ? artist.followers.toLocaleString("en-US")
+                : artist.followers || "—";
+            const genres = (artist.genres || []).slice(0, 3).join(", ") || "No genres listed";
+            const popularity = artist.popularity ?? "—";
+            const link = artist.external_url
+              ? `<a class="spotify-link" href="${artist.external_url}" target="_blank" rel="noreferrer">Open in Spotify</a>`
+              : "<span class='spotify-link'>No link</span>";
+            const image = Array.isArray(artist.images) && artist.images.length > 0
+              ? artist.images.sort((a, b) => (b.width || 0) - (a.width || 0))[0].url
+              : "https://via.placeholder.com/400x400?text=Artist";
+
+            return `
+              <article class="artist-card">
+                <img src="${image}" alt="${artist.name || "Artist"} cover" loading="lazy" />
+                <div>
+                  <p class="artist-name">${artist.name || "Unknown"}</p>
+                  <div class="stat-row">
+                    <span class="pill">Followers</span>
+                    <span>${followers}</span>
+                  </div>
+                  <div class="stat-row">
+                    <span class="pill">Popularity</span>
+                    <span>${popularity}</span>
+                  </div>
+                </div>
+                <div class="genres">Genres: ${genres}</div>
+                ${link}
+                <button
+                  class="discography-btn"
+                  data-artist-id="${artist.id}"
+                  data-artist-name="${artist.name || "Unknown"}"
+                >
+                  Fetch Discography
+                </button>
+              </article>
+            `;
+          })
+          .join("");
+
+        return `<div class="artist-grid">${rows}</div>`;
+      }
+
+      function attachDiscographyHandlers(artists) {
+        document.querySelectorAll(".discography-btn").forEach((button) => {
+          button.addEventListener("click", () => {
+            const artistId = button.dataset.artistId;
+            const artistName = button.dataset.artistName;
+            if (artistId) {
+              fetchDiscography({ id: artistId, name: artistName });
+            }
+          });
+        });
+      }
+
+      async function fetchDiscography(artist) {
+        currentArtist = artist;
+        auditBtn.disabled = true;
+        bodyEl.classList.add("show-discography");
+        document.getElementById("searchView").style.display = "none";
+        discographyTitle.textContent = artist.name || "Selected Artist";
+        discographyStatus.textContent = `Fetching discography for ${artist.name}...`;
+        discographyContent.innerHTML = "";
+        try {
+          const res = await fetch(`${backend}/spotify/artist/${artist.id}/releases`);
+          const data = await res.json();
+          if (!res.ok || data.detail || data.error) {
+            throw new Error(data.detail || data.error || "Failed to load discography");
+          }
+          discographyStatus.textContent = `Showing ${data.albums.length} albums and ${data.singles.length} singles for ${artist.name}.`;
+          discographyContent.innerHTML = renderDiscography(data);
+          auditBtn.disabled = false;
+          discographyView.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (error) {
+          discographyStatus.textContent = `❌ ${error.message}`;
+          auditBtn.disabled = true;
+        }
+      }
+
+      async function runArtistAudit() {
+        if (!currentArtist) return;
+        auditModal.classList.add("open");
+        auditStatus.textContent = `Running audit for ${currentArtist.name}...`;
+        auditBody.innerHTML = "";
+        try {
+          const res = await fetch(`${backend}/spotify/artist/audit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              artist_id: currentArtist.id,
+              artist_name: currentArtist.name,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || data.detail || data.error) {
+            throw new Error(data.detail || data.error || "Audit failed");
+          }
+          auditStatus.textContent = `Audit completed for ${data.artist_name}.`;
+          auditBody.innerHTML = renderAuditResults(data);
+        } catch (error) {
+          auditStatus.textContent = `❌ ${error.message}`;
+        }
+      }
+
+      function renderDiscography(data) {
+        const renderSection = (title, items) => {
+          if (!items.length) {
+            return `<div class="discography-group"><h3>${title}</h3><p>No ${title.toLowerCase()} found.</p></div>`;
+          }
+          const cards = items
+            .map((item) => {
+              const cover = Array.isArray(item.images) && item.images.length
+                ? item.images.sort((a, b) => (b.width || 0) - (a.width || 0))[0].url
+                : "https://via.placeholder.com/400x400?text=Album";
+              return `
+                <article class="disc-card">
+                  <img src="${cover}" alt="${item.name || "Release"} cover" loading="lazy" />
+                  <div>
+                    <p class="disc-name">${item.name || "Untitled"}</p>
+                    <p class="disc-meta">Released: ${item.release_date || "—"} · Tracks: ${item.total_tracks ?? "—"}</p>
+                    ${
+                      item.external_url
+                        ? `<a class="spotify-link" href="${item.external_url}" target="_blank" rel="noreferrer">Open in Spotify</a>`
+                        : ""
+                    }
+                  </div>
+                </article>
+              `;
+            })
+            .join("");
+          return `<div class="discography-group"><h3>${title}</h3><div class="disc-grid">${cards}</div></div>`;
+        };
+
+        return `
+          ${renderSection("Albums", data.albums || [])}
+          ${renderSection("Singles", data.singles || [])}
+        `;
+      }
+
+      function renderAuditResults(data) {
+        const section = (title, items) => {
+          if (!items.length) {
+            return `<div class="audit-section"><h4>${title}</h4><p>No versions found.</p></div>`;
+          }
+          return `
+            <div class="audit-section">
+              <h4>${title}</h4>
+              ${items
+                .map(
+                  (release) => `
+                    <div class="audit-release">
+                      <h5>${release.name}</h5>
+                      <p>${release.versions.length} version(s) detected</p>
+                      <ul class="audit-versions">
+                        ${release.versions
+                          .map(
+                            (version) => `
+                              <li>
+                                <strong>${version.name}</strong> · ${version.album_type} · ${version.release_date || "—"} · Tracks: ${version.total_tracks ?? "—"}
+                                ${version.external_url ? ` - <a href="${version.external_url}" target="_blank" rel="noreferrer">Open in Spotify</a>` : ""}
+                              </li>
+                            `
+                          )
+                          .join("")}
+                      </ul>
+                    </div>
+                  `
+                )
+                .join("")}
+            </div>
+          `;
+        };
+        return `
+          ${section("Album Versions", data.album_audit || [])}
+          ${section("Single Versions", data.single_audit || [])}
+        `;
+      }
+    </script>
+  </body>
+</html>

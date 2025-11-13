@@ -1,6 +1,6 @@
 # main.py
 from urllib import response
-from fastapi import FastAPI, UploadFile, File, Form
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query, Path
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 import pandas as pd
@@ -11,9 +11,15 @@ from typing import List, Optional
 from fastapi.staticfiles import StaticFiles
 
 from module.filter_upload_csv import router as filter_upload_router
+from module.spotify.get_artist import search_artists
+from module.spotify.get_albums import get_artist_releases
+from module.spotify.get_duplicates import audit_artist_duplicates
+from pydantic import BaseModel
 
 
-
+class SpotifyAuditRequest(BaseModel):
+    artist_id: str
+    artist_name: str
 
 
 app = FastAPI(title="CSV Comparison Backend")
@@ -26,11 +32,105 @@ FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
 # 👇 Mount static files (JS, CSS, images, etc.)
 app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
-# 👇 Serve the index.html for the root route
+# 👇 Serve the home page for the root route
 @app.get("/")
 async def serve_index():
-    index_path = os.path.join(FRONTEND_DIR, "index.html")
+    index_path = os.path.join(FRONTEND_DIR, "home.html")
     return FileResponse(index_path)
+
+
+@app.get("/index.html")
+async def serve_audit_tool():
+    """Serve the main audit tool UI."""
+    return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+
+
+@app.get("/spotify.html")
+async def serve_spotify_tool():
+    """Serve the Spotify-style artist search."""
+    return FileResponse(os.path.join(FRONTEND_DIR, "spotify.html"))
+
+
+@app.get("/spotify/search")
+async def spotify_search_artist(
+    q: str = Query(..., min_length=2, description="Artist name, keyword, etc."),
+    limit: int = Query(5, ge=1, le=25),
+):
+    """
+    Proxy to the Spotify API to search for artists.
+    Returns key metadata so the frontend can show cards and deep-link to Spotify.
+    """
+    try:
+        results = search_artists(q, limit=limit)
+        return {
+            "query": q,
+            "count": len(results),
+            "results": results,
+        }
+    except Exception as exc:  # spotipy raises generic SpotifyException subclasses
+        raise HTTPException(status_code=502, detail=f"Spotify lookup failed: {exc}") from exc
+
+
+@app.get("/spotify/artist/{artist_id}/releases")
+async def spotify_artist_releases(artist_id: str = Path(..., min_length=10)):
+    """
+    Fetch albums and singles for a given artist from Spotify.
+    """
+    if not artist_id:
+         raise HTTPException(status_code=400, detail="Artist ID is required.")
+    try:
+        albums, singles = get_artist_releases(artist_id)
+        return {
+            "artist_id": artist_id,
+            "albums": [
+                {
+                    "id": album.get("id"),
+                    "name": album.get("name"),
+                    "release_date": album.get("release_date"),
+                    "total_tracks": album.get("total_tracks"),
+                    "images": album.get("images", []),
+                    "external_url": album.get("external_urls", {}).get("spotify"),
+                }
+                for album in albums
+            ],
+            "singles": [
+                {
+                    "id": single.get("id"),
+                    "name": single.get("name"),
+                    "release_date": single.get("release_date"),
+                    "total_tracks": single.get("total_tracks"),
+                    "images": single.get("images", []),
+                    "external_url": single.get("external_urls", {}).get("spotify"),
+                }
+                for single in singles
+            ],
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Spotify releases lookup failed: {exc}") from exc
+
+
+@app.post("/spotify/artist/audit")
+async def spotify_audit_artist(payload: SpotifyAuditRequest):
+    """Run duplicate-release audit for an artist."""
+    try:
+        albums, singles = get_artist_releases(payload.artist_id)
+        album_names = [album.get("name") for album in albums]
+        single_names = [single.get("name") for single in singles]
+        album_audit, single_audit = audit_artist_duplicates(
+            payload.artist_name,
+            album_names,
+            single_names,
+            max_items=25,
+        )
+        return {
+            "artist_name": payload.artist_name,
+            "album_audit": album_audit,
+            "single_audit": single_audit,
+            "total_album_titles": len(album_names),
+            "total_single_titles": len(single_names),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Spotify audit failed: {exc}") from exc
 
 
 # CORS (adjust if you serve index.html from another origin)
@@ -1015,6 +1115,5 @@ async def fetch_fullcompare(
             "ipi_csv": ipi_csv,
             "name_csv": name_csv
         }
-
     except Exception as e:
         return JSONResponse({"error": f"Full comparison failed: {e}"}, status_code=400)
