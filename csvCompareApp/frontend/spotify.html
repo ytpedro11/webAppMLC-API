@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Spotify Artist Search</title>
+    <title>Master Audit</title>
     <style>
       * {
         box-sizing: border-box;
@@ -332,7 +332,7 @@
         display: flex;
       }
       .audit-modal .modal-content {
-        width: min(900px, 100%);
+        width: min(1200px, 100%);
         max-height: 90vh;
         overflow: hidden;
         background: #ffffff;
@@ -398,21 +398,61 @@
         font-size: 0.85rem;
         color: #475569;
       }
-      .audit-versions {
-        margin: 0;
-        padding-left: 18px;
+      .audit-release-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .audit-filter {
+        font-size: 0.85rem;
         color: #0f172a;
-        font-size: 0.9rem;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .audit-filter-btn {
+        border: 1px solid #d1d9ee;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: transparent;
+        cursor: pointer;
+        font-size: 0.85rem;
+      }
+      .audit-filter-btn.active {
+        background: #1db954;
+        color: #fff;
+        border-color: #1db954;
+      }
+      .audit-table-wrapper {
+        overflow-x: auto;
+      }
+      .audit-table {
+        width: 1200px;
+        max-width: 100%;
+        border-collapse: collapse;
+        font-size: 0.85rem;
+        table-layout: auto;
+      }
+      .audit-table th,
+      .audit-table td {
+        border: 1px solid #e2e8f0;
+        padding: 6px 8px;
+        text-align: left;
+      }
+      .audit-table th {
+        background: #0f172a;
+        color: #fff;
       }
     </style>
   </head>
   <body>
     <main>
       <section id="searchView" class="card">
-        <h1>Spotify Artist Search</h1>
+        <h1>Master Audit</h1>
         <p class="lead">
-          Search Spotify’s artist catalog directly via the backend `/spotify/search` endpoint and preview the metadata
-          returned by the official API.
+          Search artist catalog directly.
         </p>
 
         <form id="spotifyForm">
@@ -442,7 +482,8 @@
           </div>
           <div class="discography-actions">
             <button id="discographyBack" class="back-btn">← Back to search</button>
-            <button id="auditArtistBtn" class="audit-btn" disabled>Audit Artist</button>
+            <button id="auditAlbumsBtn" class="audit-btn" disabled>Audit Artist's Albums</button>
+            <button id="auditSinglesBtn" class="audit-btn" disabled>Audit Artist's Singles</button>
           </div>
         </div>
         <div id="discographyContent"></div>
@@ -451,7 +492,8 @@
     <div id="auditModal" class="audit-modal">
       <div class="modal-content">
         <div class="modal-header">
-          <h3>Audit Artist</h3>
+          <h3 id="auditTitle">Audit Artist's Albums</h3>
+          <button id="globalFilterBtn" class="audit-filter-btn" style="display:none;">Same Albums Singles</button>
           <button id="auditClose" aria-label="Close audit results">×</button>
         </div>
         <p id="auditStatus"></p>
@@ -471,13 +513,17 @@
       const discographyContent = document.getElementById("discographyContent");
       const discographyTitle = document.getElementById("discographyTitle");
       const discographyBack = document.getElementById("discographyBack");
-      const auditBtn = document.getElementById("auditArtistBtn");
+      const auditAlbumsBtn = document.getElementById("auditAlbumsBtn");
+      const auditSinglesBtn = document.getElementById("auditSinglesBtn");
       const auditModal = document.getElementById("auditModal");
       const auditStatus = document.getElementById("auditStatus");
       const auditBody = document.getElementById("auditBody");
       const auditClose = document.getElementById("auditClose");
+      const auditTitle = document.getElementById("auditTitle");
+      const globalFilterBtn = document.getElementById("globalFilterBtn");
       const submitBtn = document.getElementById("spotifyBtn");
       const bodyEl = document.body;
+      let globalFilterActive = false;
       let currentArtist = null;
 
       discographyBack.addEventListener("click", () => {
@@ -486,15 +532,27 @@
         discographyStatus.textContent = "";
         document.getElementById("searchView").style.display = "block";
         currentArtist = null;
-        auditBtn.disabled = true;
+        auditAlbumsBtn.disabled = true;
+        auditSinglesBtn.disabled = true;
+        globalFilterActive = false;
+        updateGlobalFilterButton();
+        globalFilterBtn.style.display = "none";
       });
 
-      auditBtn.addEventListener("click", () => {
+      auditAlbumsBtn.addEventListener("click", () => {
         if (!currentArtist) {
           alert("Select an artist before running the audit.");
           return;
         }
-        runArtistAudit();
+        runArtistAudit("albums");
+      });
+
+      auditSinglesBtn.addEventListener("click", () => {
+        if (!currentArtist) {
+          alert("Select an artist before running the audit.");
+          return;
+        }
+        runArtistAudit("singles");
       });
 
       const closeAuditModal = () => {
@@ -503,6 +561,11 @@
       auditClose.addEventListener("click", closeAuditModal);
       auditModal.addEventListener("click", (event) => {
         if (event.target === auditModal) closeAuditModal();
+      });
+      globalFilterBtn.addEventListener("click", () => {
+        globalFilterActive = !globalFilterActive;
+        updateGlobalFilterButton();
+        applyGlobalFilter();
       });
 
       form.addEventListener("submit", async (event) => {
@@ -609,7 +672,8 @@
 
       async function fetchDiscography(artist) {
         currentArtist = artist;
-        auditBtn.disabled = true;
+        auditAlbumsBtn.disabled = true;
+        auditSinglesBtn.disabled = true;
         bodyEl.classList.add("show-discography");
         document.getElementById("searchView").style.display = "none";
         discographyTitle.textContent = artist.name || "Selected Artist";
@@ -623,21 +687,28 @@
           }
           discographyStatus.textContent = `Showing ${data.albums.length} albums and ${data.singles.length} singles for ${artist.name}.`;
           discographyContent.innerHTML = renderDiscography(data);
-          auditBtn.disabled = false;
+          auditAlbumsBtn.disabled = !(data.albums?.length);
+          auditSinglesBtn.disabled = !(data.singles?.length);
           discographyView.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (error) {
           discographyStatus.textContent = `❌ ${error.message}`;
-          auditBtn.disabled = true;
+          auditAlbumsBtn.disabled = true;
+          auditSinglesBtn.disabled = true;
         }
       }
 
-      async function runArtistAudit() {
+      async function runArtistAudit(target = "albums") {
         if (!currentArtist) return;
+        const endpoint = target === "singles" ? "/spotify/artist/audit/singles" : "/spotify/artist/audit";
+        auditTitle.textContent = target === "singles" ? "Audit Artist's Singles" : "Audit Artist's Albums";
+        globalFilterActive = false;
+        updateGlobalFilterButton();
+        globalFilterBtn.style.display = target === "singles" ? "inline-flex" : "none";
         auditModal.classList.add("open");
-        auditStatus.textContent = `Running audit for ${currentArtist.name}...`;
+        auditStatus.textContent = `Running audit for ${currentArtist.name} (${target})...`;
         auditBody.innerHTML = "";
         try {
-          const res = await fetch(`${backend}/spotify/artist/audit`, {
+          const res = await fetch(`${backend}${endpoint}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -649,8 +720,10 @@
           if (!res.ok || data.detail || data.error) {
             throw new Error(data.detail || data.error || "Audit failed");
           }
-          auditStatus.textContent = `Audit completed for ${data.artist_name}.`;
+          const count = target === "singles" ? data.total_single_titles : data.total_album_titles;
+          auditStatus.textContent = `Audit completed for ${data.artist_name}. ${count} ${target === "singles" ? "singles" : "albums"} audited.`;
           auditBody.innerHTML = renderAuditResults(data);
+          applyGlobalFilter();
         } catch (error) {
           auditStatus.textContent = `❌ ${error.message}`;
         }
@@ -666,12 +739,16 @@
               const cover = Array.isArray(item.images) && item.images.length
                 ? item.images.sort((a, b) => (b.width || 0) - (a.width || 0))[0].url
                 : "https://via.placeholder.com/400x400?text=Album";
+              const mainBadge = item.main_artist
+                ? `<span class="pill" style="background:#1db9541a;color:#15803d;margin-top:4px;display:inline-flex;align-items:center;gap:4px;">⭐ Main Artist</span>`
+                : "";
               return `
                 <article class="disc-card">
                   <img src="${cover}" alt="${item.name || "Release"} cover" loading="lazy" />
                   <div>
                     <p class="disc-name">${item.name || "Untitled"}</p>
                     <p class="disc-meta">Released: ${item.release_date || "—"} · Tracks: ${item.total_tracks ?? "—"}</p>
+                    ${mainBadge}
                     ${
                       item.external_url
                         ? `<a class="spotify-link" href="${item.external_url}" target="_blank" rel="noreferrer">Open in Spotify</a>`
@@ -699,28 +776,7 @@
           return `
             <div class="audit-section">
               <h4>${title}</h4>
-              ${items
-                .map(
-                  (release) => `
-                    <div class="audit-release">
-                      <h5>${release.name}</h5>
-                      <p>${release.versions.length} version(s) detected</p>
-                      <ul class="audit-versions">
-                        ${release.versions
-                          .map(
-                            (version) => `
-                              <li>
-                                <strong>${version.name}</strong> · ${version.album_type} · ${version.release_date || "—"} · Tracks: ${version.total_tracks ?? "—"}
-                                ${version.external_url ? ` - <a href="${version.external_url}" target="_blank" rel="noreferrer">Open in Spotify</a>` : ""}
-                              </li>
-                            `
-                          )
-                          .join("")}
-                      </ul>
-                    </div>
-                  `
-                )
-                .join("")}
+              ${items.map(renderAuditCard).join("")}
             </div>
           `;
         };
@@ -728,6 +784,128 @@
           ${section("Album Versions", data.album_audit || [])}
           ${section("Single Versions", data.single_audit || [])}
         `;
+      }
+      function renderAuditCard(release) {
+        const isSingle = (release.isSingle === true) || Boolean(release.versions?.[0]?.track_id);
+        const rows = (release.versions || []).map((version) =>
+          isSingle ? renderSingleRow(version) : renderAlbumRow(version),
+        ).join("");
+
+        const header = isSingle
+          ? `
+              <tr>
+                <th>Title</th>
+                <th>Track ID</th>
+                <th>ISRC</th>
+                <th>Album</th>
+                <th>Release Date</th>
+                <th>Explicit</th>
+                <th>Link</th>
+              </tr>`
+          : `
+              <tr>
+                <th>Title</th>
+                <th>Album ID</th>
+                <th>Type</th>
+                <th>Release Date</th>
+                <th>Tracks</th>
+                <th>Explicit</th>
+                <th>Link</th>
+                <th>Label</th>
+                <th>UPC</th>
+                <th>Copyright</th>
+              </tr>`;
+
+        return `
+          <div class="audit-release" data-release="${release.name}">
+            <div class="audit-release-header">
+              <h5>${release.name}</h5>
+            </div>
+            <p>${release.versions.length} version(s) detected</p>
+            <div class="audit-table-wrapper">
+              <table class="audit-table" data-release="${release.name}" data-type="${isSingle ? "single" : "album"}">
+                <thead>
+                  ${header}
+                </thead>
+                <tbody>
+                  ${rows}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderSingleRow(version) {
+        return `
+          <tr data-album="${version.album || ""}" data-isrc="${version.isrc || ""}">
+            <td>${version.title || version.name || "Untitled"}</td>
+            <td>${version.track_id || version.id || "—"}</td>
+            <td>${version.isrc || "—"}</td>
+            <td>${version.album || "—"}</td>
+            <td>${version.release_date || "—"}</td>
+            <td>${version.explicit ? "Yes" : "No"}</td>
+            <td>${version.url ? `<a href="${version.url}" target="_blank" rel="noreferrer">Open</a>` : "—"}</td>
+          </tr>
+        `;
+      }
+
+      function renderAlbumRow(version) {
+        return `
+          <tr>
+            <td>${version.name || "Untitled"}</td>
+            <td>${version.id || "—"}</td>
+            <td>${version.album_type || "—"}</td>
+            <td>${version.release_date || "—"}</td>
+            <td>${version.total_tracks ?? "—"}</td>
+            <td>${version.explicit ? "Yes" : "No"}</td>
+            <td>${version.external_url ? `<a href="${version.external_url}" target="_blank" rel="noreferrer">Open</a>` : "—"}</td>
+            <td>${version.label || "—"}</td>
+            <td>${version.upc || "—"}</td>
+            <td>${Array.isArray(version.copyrights) ? version.copyrights.join("<br>") : "—"}</td>
+          </tr>
+        `;
+      }
+
+
+      function updateGlobalFilterButton() {
+        globalFilterBtn.textContent = globalFilterActive ? "Show all singles" : "Same Album Singles";
+        globalFilterBtn.classList.toggle("active", globalFilterActive);
+      }
+
+      function applyGlobalFilter() {
+        const releaseCards = document.querySelectorAll('.audit-release[data-release]');
+        releaseCards.forEach((card) => {
+          const table = card.querySelector('table[data-type="single"] tbody');
+          if (!table) {
+            card.style.display = "";
+            return;
+          }
+
+          const rows = Array.from(table.querySelectorAll("tr"));
+          if (!globalFilterActive) {
+            rows.forEach((row) => (row.style.display = ""));
+            card.style.display = "";
+            return;
+          }
+
+          const counts = {};
+          rows.forEach((row) => {
+            const album = (row.dataset.album || "").toLowerCase();
+            if (!album) return;
+            counts[album] = (counts[album] || 0) + 1;
+          });
+
+          let hasVisible = false;
+          rows.forEach((row) => {
+            const album = (row.dataset.album || "").toLowerCase();
+            const show = album && counts[album] > 1;
+            row.style.display = show ? "" : "none";
+            if (show) hasVisible = true;
+          });
+
+          card.style.display = hasVisible ? "" : "none";
+        });
       }
     </script>
   </body>

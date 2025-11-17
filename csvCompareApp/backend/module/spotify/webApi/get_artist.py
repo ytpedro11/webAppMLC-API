@@ -1,48 +1,66 @@
-from auth import get_token, auth_header
 import requests
 
-def get_artist_id_interactive():
+from .auth import get_token, auth_header
+
+
+def search_artists_api(query: str, limit: int = 5):
+    """Call Spotify Web API search endpoint to retrieve artists."""
+    if not query:
+        return []
+
+    limit = max(1, min(limit, 50))
     token = get_token()
     headers = auth_header(token)
+    params = {
+        "q": query,
+        "type": "artist",
+        "limit": limit,
+        "market": "US",
+    }
+    url = "https://api.spotify.com/v1/search"
+    response = requests.get(url, headers=headers, params=params, timeout=15)
+    if response.status_code != 200:
+        raise RuntimeError(f"Spotify artist search failed: {response.text}")
 
+    items = response.json().get("artists", {}).get("items", [])
+    return [
+        {
+            "id": artist.get("id"),
+            "name": artist.get("name"),
+            "followers": artist.get("followers", {}).get("total", 0),
+            "genres": artist.get("genres", []),
+            "popularity": artist.get("popularity"),
+            "images": artist.get("images", []),
+            "external_url": artist.get("external_urls", {}).get("spotify"),
+        }
+        for artist in items
+    ]
+
+
+def get_artist_id_interactive():
+    """Legacy CLI helper preserved for manual testing."""
     artist_name = input("Enter the artist name: ").strip()
-
     try:
         limit = int(input("How many matching artists to show? (1–50): ").strip() or "10")
-        if not 1 <= limit <= 50:
-            raise ValueError()
     except ValueError:
-        print("Invalid limit. Using default of 10.")
         limit = 10
 
-    params = {
-        "q": artist_name,
-        "type": "artist",
-        "limit": limit
-    }
-
-    url = "https://api.spotify.com/v1/search"
-    response = requests.get(url, headers=headers, params=params)
-    data = response.json()
-
-    items = data.get("artists", {}).get("items", [])
-    if not items:
+    artists = search_artists_api(artist_name, limit=limit)
+    if not artists:
         print("No artists found.")
         return None, None
 
     print(f"\nSelect an artist from the list below:\n")
-    for idx, artist in enumerate(items, 1):
-        name = artist["name"]
-        followers = artist["followers"]["total"]
-        genres = ", ".join(artist.get("genres", [])) or "N/A"
-        print(f"{idx}. {name} | Followers: {followers} | Genres: {genres}")
+    for idx, artist in enumerate(artists, 1):
+        followers = f"{artist['followers']:,}"
+        genres = ", ".join(artist.get("genres") or []) or "N/A"
+        print(f"{idx}. {artist['name']} | Followers: {followers} | Genres: {genres}")
 
-    # User chooses one
     while True:
         try:
             choice = int(input("\nEnter the number of the artist to select: "))
-            if 1 <= choice <= len(items):
-                selected = items[choice - 1]
+            if 1 <= choice <= len(artists):
+                selected = artists[choice - 1]
                 return selected["id"], selected["name"]
             else:
                 print("Invalid choice. Try again.")

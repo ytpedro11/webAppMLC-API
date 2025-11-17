@@ -1,18 +1,37 @@
 import requests
-from auth import get_token, auth_header
+from .auth import get_token, auth_header
+
+
+def get_album_metadata(album_id, headers):
+    url = f"https://api.spotify.com/v1/albums/{album_id}"
+    res = requests.get(url, headers=headers, timeout=10)
+
+    if res.status_code != 200:
+        return {
+            "explicit": False,
+            "label": "N/A",
+            "upc": "N/A",
+            "copyrights": [],
+        }
+
+    data = res.json()
+    tracks = data.get("tracks", {}).get("items", [])
+    explicit = any(track.get("explicit", False) for track in tracks)
+
+    return {
+        "explicit": explicit,
+        "label": data.get("label", "N/A"),
+        "upc": data.get("external_ids", {}).get("upc", "N/A"),
+        "copyrights": [
+            c.get("text", "") for c in data.get("copyrights", [])
+        ]
+    }
+
 
 def search_album_versions(album_name, artist_name, limit=50):
     """
-    Searches for all versions of a specific album by a specific artist
-    using Spotify's Search API.
-
-    Args:
-        album_name (str): Name of the album to search.
-        artist_name (str): Name of the artist.
-        limit (int): Max number of results to search (max 50).
-
-    Returns:
-        list of matching album versions (dicts with id, name, release_date, etc.)
+    Searches for all versions of a specific album by a specific artist,
+    and enriches results with full metadata if duplicates are found.
     """
     token = get_token()
     headers = auth_header(token)
@@ -24,14 +43,18 @@ def search_album_versions(album_name, artist_name, limit=50):
         'limit': limit
     }
 
-    response = requests.get(url, headers=headers, params=params)
+    response = requests.get(url, headers=headers, params=params, timeout=15)
     if response.status_code != 200:
-        print(f"Error: {response.status_code} - {response.text}")
-        return []
+        raise RuntimeError(f"Spotify album search failed: {response.status_code} - {response.text}")
 
-    albums = response.json().get("albums", {}).get("items", [])
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise RuntimeError(f"Spotify album search returned invalid JSON: {response.text[:200]}") from exc
 
-    # Filter exact album name matches
+    albums = payload.get("albums", {}).get("items", [])
+
+    # Only include exact name matches (case-insensitive)
     matches = [
         {
             "id": album["id"],
@@ -43,5 +66,9 @@ def search_album_versions(album_name, artist_name, limit=50):
         for album in albums
         if album["name"].lower() == album_name.lower()
     ]
+
+    for album in matches:
+        meta = get_album_metadata(album["id"], headers)
+        album.update(meta)
 
     return matches
