@@ -456,8 +456,11 @@
         </p>
 
         <form id="spotifyForm">
-          <label for="searchValue">Artist</label>
+          <label for="searchValue">Artist Name</label>
           <input id="searchValue" type="text" placeholder="e.g. Taylor Swift" />
+
+          <label for="artistIdInput">Spotify Artist ID (optional)</label>
+          <input id="artistIdInput" type="text" placeholder="e.g. 6XyY86QOPPrYVGvF9ch6wz" />
 
           <label for="resultLimit">Results Limit (1-25)</label>
           <input id="resultLimit" type="number" min="1" max="25" value="5" />
@@ -483,7 +486,9 @@
           <div class="discography-actions">
             <button id="discographyBack" class="back-btn">← Back to search</button>
             <button id="auditAlbumsBtn" class="audit-btn" disabled>Audit Artist's Albums</button>
+            <button id="auditAlbumsMainBtn" class="audit-btn" disabled>Audit Main Artist Albums</button>
             <button id="auditSinglesBtn" class="audit-btn" disabled>Audit Artist's Singles</button>
+            <button id="auditSinglesMainBtn" class="audit-btn" disabled>Audit Main Artist Singles</button>
           </div>
         </div>
         <div id="discographyContent"></div>
@@ -508,13 +513,18 @@
       const resultsEl = document.getElementById("results");
       const summaryEl = document.getElementById("summary");
       const tableWrapper = document.getElementById("tableWrapper");
+      const searchValueInput = document.getElementById("searchValue");
+      const artistIdInput = document.getElementById("artistIdInput");
+      const resultLimitInput = document.getElementById("resultLimit");
       const discographyView = document.getElementById("discographyView");
       const discographyStatus = document.getElementById("discographyStatus");
       const discographyContent = document.getElementById("discographyContent");
       const discographyTitle = document.getElementById("discographyTitle");
       const discographyBack = document.getElementById("discographyBack");
       const auditAlbumsBtn = document.getElementById("auditAlbumsBtn");
+      const auditAlbumsMainBtn = document.getElementById("auditAlbumsMainBtn");
       const auditSinglesBtn = document.getElementById("auditSinglesBtn");
+      const auditSinglesMainBtn = document.getElementById("auditSinglesMainBtn");
       const auditModal = document.getElementById("auditModal");
       const auditStatus = document.getElementById("auditStatus");
       const auditBody = document.getElementById("auditBody");
@@ -533,7 +543,9 @@
         document.getElementById("searchView").style.display = "block";
         currentArtist = null;
         auditAlbumsBtn.disabled = true;
+        auditAlbumsMainBtn.disabled = true;
         auditSinglesBtn.disabled = true;
+        auditSinglesMainBtn.disabled = true;
         globalFilterActive = false;
         updateGlobalFilterButton();
         globalFilterBtn.style.display = "none";
@@ -547,12 +559,28 @@
         runArtistAudit("albums");
       });
 
+      auditAlbumsMainBtn.addEventListener("click", () => {
+        if (!currentArtist) {
+          alert("Select an artist before running the audit.");
+          return;
+        }
+        runArtistAudit("albums-main");
+      });
+
       auditSinglesBtn.addEventListener("click", () => {
         if (!currentArtist) {
           alert("Select an artist before running the audit.");
           return;
         }
         runArtistAudit("singles");
+      });
+
+      auditSinglesMainBtn.addEventListener("click", () => {
+        if (!currentArtist) {
+          alert("Select an artist before running the audit.");
+          return;
+        }
+        runArtistAudit("singles-main");
       });
 
       const closeAuditModal = () => {
@@ -570,12 +598,15 @@
 
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const value = document.getElementById("searchValue").value.trim();
+        const nameValue = searchValueInput.value.trim();
+        const artistId = artistIdInput.value.trim();
+        const mode = artistId ? "id" : "name";
+        const value = artistId || nameValue;
         const limitInput = document.getElementById("resultLimit");
         const limit = Math.max(1, Math.min(25, parseInt(limitInput.value, 10) || 5));
 
         if (!value) {
-          alert("Please enter an artist name.");
+          alert("Please enter an artist name or Spotify ID.");
           return;
         }
 
@@ -586,7 +617,7 @@
         submitBtn.disabled = true;
 
         try {
-          const params = new URLSearchParams({ q: value, limit: String(limit) });
+          const params = new URLSearchParams({ q: value, limit: String(limit), mode });
           const res = await fetch(`${backend}/spotify/search?${params.toString()}`);
           const data = await res.json();
           if (!res.ok || data.error || data.detail) {
@@ -685,22 +716,43 @@
           if (!res.ok || data.detail || data.error) {
             throw new Error(data.detail || data.error || "Failed to load discography");
           }
-          discographyStatus.textContent = `Showing ${data.albums.length} albums and ${data.singles.length} singles for ${artist.name}.`;
+          const mainAlbums = data.albums.filter((album) => album.main_artist).length;
+          const mainSingles = data.singles.filter((single) => single.main_artist).length;
+          discographyStatus.textContent =
+            `Showing ${data.albums.length} albums (${mainAlbums} main) and ` +
+            `${data.singles.length} singles (${mainSingles} main) for ${artist.name}.`;
           discographyContent.innerHTML = renderDiscography(data);
-          auditAlbumsBtn.disabled = !(data.albums?.length);
-          auditSinglesBtn.disabled = !(data.singles?.length);
+          const hasAlbums = !!(data.albums?.length);
+          auditAlbumsBtn.disabled = !hasAlbums;
+          auditAlbumsMainBtn.disabled = !hasAlbums;
+          const hasSingles = !!(data.singles?.length);
+          auditSinglesBtn.disabled = !hasSingles;
+          auditSinglesMainBtn.disabled = !hasSingles;
           discographyView.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (error) {
           discographyStatus.textContent = `❌ ${error.message}`;
           auditAlbumsBtn.disabled = true;
+          auditAlbumsMainBtn.disabled = true;
           auditSinglesBtn.disabled = true;
+          auditSinglesMainBtn.disabled = true;
         }
       }
 
       async function runArtistAudit(target = "albums") {
         if (!currentArtist) return;
-        const endpoint = target === "singles" ? "/spotify/artist/audit/singles" : "/spotify/artist/audit";
-        auditTitle.textContent = target === "singles" ? "Audit Artist's Singles" : "Audit Artist's Albums";
+        let endpoint = "/spotify/artist/audit";
+        if (target === "singles") endpoint = "/spotify/artist/audit/singles";
+        else if (target === "albums-main") endpoint = "/spotify/artist/audit/main/albums";
+        else if (target === "singles-main") endpoint = "/spotify/artist/audit/main/singles";
+        if (target === "singles") {
+          auditTitle.textContent = "Audit Artist's Singles";
+        } else if (target === "singles-main") {
+          auditTitle.textContent = "Audit Main Artist's Singles";
+        } else if (target === "albums-main") {
+          auditTitle.textContent = "Audit Main Artist's Albums";
+        } else {
+          auditTitle.textContent = "Audit Artist's Albums";
+        }
         globalFilterActive = false;
         updateGlobalFilterButton();
         globalFilterBtn.style.display = target === "singles" ? "inline-flex" : "none";
@@ -720,8 +772,11 @@
           if (!res.ok || data.detail || data.error) {
             throw new Error(data.detail || data.error || "Audit failed");
           }
-          const count = target === "singles" ? data.total_single_titles : data.total_album_titles;
-          auditStatus.textContent = `Audit completed for ${data.artist_name}. ${count} ${target === "singles" ? "singles" : "albums"} audited.`;
+          const count = target === "singles" || target === "singles-main"
+            ? data.total_single_titles
+            : data.total_album_titles;
+          const label = target === "singles" || target === "singles-main" ? "singles" : "albums";
+          auditStatus.textContent = `Audit completed for ${data.artist_name}. ${count} ${label} audited.`;
           auditBody.innerHTML = renderAuditResults(data);
           applyGlobalFilter();
         } catch (error) {
@@ -769,24 +824,24 @@
       }
 
       function renderAuditResults(data) {
-        const section = (title, items) => {
+        const section = (title, items, isSingleSection = false) => {
           if (!items.length) {
             return `<div class="audit-section"><h4>${title}</h4><p>No versions found.</p></div>`;
           }
           return `
             <div class="audit-section">
               <h4>${title}</h4>
-              ${items.map(renderAuditCard).join("")}
+              ${items.map((release, idx) => renderAuditCard(release, idx + 1, isSingleSection)).join("")}
             </div>
           `;
         };
         return `
-          ${section("Album Versions", data.album_audit || [])}
-          ${section("Single Versions", data.single_audit || [])}
+          ${section("Album Versions", data.album_audit || [], false)}
+          ${section("Single Versions", data.single_audit || [], true)}
         `;
       }
-      function renderAuditCard(release) {
-        const isSingle = (release.isSingle === true) || Boolean(release.versions?.[0]?.track_id);
+      function renderAuditCard(release, displayIndex, forceSingle = false) {
+        const isSingle = forceSingle || release.isSingle === true || Boolean(release.versions?.[0]?.track_id);
         const rows = (release.versions || []).map((version) =>
           isSingle ? renderSingleRow(version) : renderAlbumRow(version),
         ).join("");
@@ -819,7 +874,7 @@
         return `
           <div class="audit-release" data-release="${release.name}">
             <div class="audit-release-header">
-              <h5>${release.name}</h5>
+              <h5>${isSingle ? `#${displayIndex} — ` : ""}${release.name}</h5>
             </div>
             <p>${release.versions.length} version(s) detected</p>
             <div class="audit-table-wrapper">
@@ -859,7 +914,11 @@
             <td>${version.release_date || "—"}</td>
             <td>${version.total_tracks ?? "—"}</td>
             <td>${version.explicit ? "Yes" : "No"}</td>
-            <td>${version.external_url ? `<a href="${version.external_url}" target="_blank" rel="noreferrer">Open</a>` : "—"}</td>
+            <td>${
+              version.external_url || version.url
+                ? `<a href="${version.external_url || version.url}" target="_blank" rel="noreferrer">Open</a>`
+                : "—"
+            }</td>
             <td>${version.label || "—"}</td>
             <td>${version.upc || "—"}</td>
             <td>${Array.isArray(version.copyrights) ? version.copyrights.join("<br>") : "—"}</td>

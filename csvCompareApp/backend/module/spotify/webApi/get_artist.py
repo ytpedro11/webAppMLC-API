@@ -3,14 +3,31 @@ import requests
 from .auth import get_token, auth_header
 
 
-def search_artists_api(query: str, limit: int = 5):
+def search_artists_api(query: str, limit: int = 5, mode: str = "name"):
     """Call Spotify Web API search endpoint to retrieve artists."""
     if not query:
         return []
 
-    limit = max(1, min(limit, 50))
     token = get_token()
     headers = auth_header(token)
+
+    if mode == "id":
+        url = f"https://api.spotify.com/v1/artists/{query}"
+        response = requests.get(url, headers=headers, timeout=15)
+        if response.status_code != 200:
+            raise RuntimeError(f"Spotify artist lookup failed: {response.text}")
+        artist = response.json()
+        return [{
+            "id": artist.get("id"),
+            "name": artist.get("name"),
+            "followers": artist.get("followers", {}).get("total", 0),
+            "genres": artist.get("genres", []),
+            "popularity": artist.get("popularity"),
+            "images": artist.get("images", []),
+            "external_url": artist.get("external_urls", {}).get("spotify"),
+        }]
+
+    limit = max(1, min(limit, 50))
     params = {
         "q": query,
         "type": "artist",

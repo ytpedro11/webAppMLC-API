@@ -23,6 +23,33 @@ class SpotifyAuditRequest(BaseModel):
     artist_name: str
 
 
+def _collect_album_versions(entries, default_artist: str):
+    seen = set()
+    collected = []
+    for release in entries:
+        title = release.get("name")
+        if not title:
+            continue
+        key = title.strip().lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        artist_names = [
+            artist.get("name")
+            for artist in release.get("artists", [])
+            if artist.get("name")
+        ]
+        artist_for_search = artist_names[0] if artist_names else default_artist
+        matches = search_album_versions(title, artist_for_search, limit=20)
+        if matches:
+            collected.append({
+                "name": title,
+                "versions": matches,
+                "artist": artist_for_search,
+            })
+    return collected
+
+
 app = FastAPI(title="CSV Comparison Backend")
 
 app.include_router(filter_upload_router)
@@ -54,7 +81,8 @@ async def serve_spotify_tool():
 
 @app.get("/spotify/search")
 async def spotify_search_artist(
-    q: str = Query(..., min_length=2, description="Artist name, keyword, etc."),
+    q: str = Query(..., min_length=1, description="Artist name, keyword, or Spotify ID"),
+    mode: str = Query("name", regex="^(name|id)$"),
     limit: int = Query(5, ge=1, le=25),
 ):
     """
@@ -62,11 +90,12 @@ async def spotify_search_artist(
     Returns key metadata so the frontend can show cards and deep-link to Spotify.
     """
     try:
-        results = search_artists_api(q, limit=limit)
+        results = search_artists_api(q, limit=limit, mode=mode)
         return {
             "query": q,
             "count": len(results),
             "results": results,
+            "mode": mode,
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Spotify lookup failed: {exc}") from exc
@@ -96,34 +125,7 @@ async def spotify_audit_artist(payload: SpotifyAuditRequest):
     try:
         releases = fetch_artist_releases(payload.artist_id)
         album_entries = releases.get("albums", [])
-
-        def collect_versions(entries):
-            seen = set()
-            collected = []
-            for release in entries:
-                title = release.get("name")
-                if not title:
-                    continue
-                key = title.strip().lower()
-                if key in seen:
-                    continue
-                seen.add(key)
-                artist_names = [
-                    artist.get("name")
-                    for artist in release.get("artists", [])
-                    if artist.get("name")
-                ]
-                artist_for_search = artist_names[0] if artist_names else payload.artist_name
-                matches = search_album_versions(title, artist_for_search, limit=20)
-                if matches:
-                    collected.append({
-                        "name": title,
-                        "versions": matches,
-                        "artist": artist_for_search,
-                    })
-            return collected
-
-        album_versions = collect_versions(album_entries)
+        album_versions = _collect_album_versions(album_entries, payload.artist_name)
         return {
             "artist_name": payload.artist_name,
             "album_audit": album_versions,
@@ -133,6 +135,50 @@ async def spotify_audit_artist(payload: SpotifyAuditRequest):
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Spotify audit failed: {exc}") from exc
+
+# @app.post("/spotify/artist/audit") #using the original full audit function - type album
+# async def spotify_audit_artist(payload: SpotifyAuditRequest):
+#     """Run duplicate-release audit for an artist."""
+#     try:
+#         releases = fetch_artist_releases(payload.artist_id)
+#         album_entries = releases.get("albums", [])
+#         print(f"[Audit] Found {len(album_entries)} albums for artist '{payload.artist_name}'")
+#         def collect_versions(entries):
+#             seen = set()
+#             collected = []
+#             for release in entries:
+#                 title = release.get("name")
+#                 if not title:
+#                     continue
+#                 key = title.strip().lower()
+#                 if key in seen:
+#                     continue
+#                 seen.add(key)
+#                 artist_names = [
+#                     artist.get("name")
+#                     for artist in release.get("artists", [])
+#                     if artist.get("name")
+#                 ]
+#                 artist_for_search = artist_names[0] if artist_names else payload.artist_name
+#                 matches = search_album_versions(title, artist_for_search, limit=20)
+#                 if matches:
+#                     collected.append({
+#                         "name": title,
+#                         "versions": matches,
+#                         "artist": artist_for_search,
+#                     })
+#             return collected
+
+#         album_versions = collect_versions(album_entries)
+#         return {
+#             "artist_name": payload.artist_name,
+#             "album_audit": album_versions,
+#             "single_audit": [],
+#             "total_album_titles": len(album_entries),
+#             "total_single_titles": 0,
+#         }
+#     except Exception as exc:
+#         raise HTTPException(status_code=502, detail=f"Spotify audit failed: {exc}") from exc
 
 
 @app.post("/spotify/artist/audit/singles")
@@ -148,7 +194,8 @@ async def spotify_audit_artist_singles(payload: SpotifyAuditRequest):
             title = release.get("name")
             if not title:
                 continue
-            key = title.strip().lower()
+            release_id = release.get("id") or release.get("album_id") or release.get("release_date")
+            key = f"{title.strip().lower()}__{release_id or ''}"
             if key in seen:
                 continue
             seen.add(key)
@@ -165,6 +212,29 @@ async def spotify_audit_artist_singles(payload: SpotifyAuditRequest):
                     "artist": artist_for_search,
                     "versions": matches,
                 })
+            else:
+                print(f" [singles audit] no matches for '{title}' (artist: {artist_for_search})")
+                album_matches = search_album_versions(title, artist_for_search, limit=10)
+                if album_matches:
+                    fallback_versions = []
+                    for album in album_matches:
+                        fallback_versions.append({
+                            "track_id": album.get("id"),
+                            "title": album.get("name"),
+                            "explicit": album.get("explicit", False),
+                            "duration_ms": None,
+                            "release_date": album.get("release_date"),
+                            "album": album.get("name"),
+                            "album_id": album.get("id"),
+                            "isrc": album.get("upc", "N/A"),
+                            "url": album.get("external_url") or album.get("url"),
+                            "artists": [artist_for_search],
+                        })
+                    single_versions.append({
+                        "name": title,
+                        "artist": artist_for_search,
+                        "versions": fallback_versions,
+                    })
 
         return {
             "artist_name": payload.artist_name,
@@ -175,6 +245,103 @@ async def spotify_audit_artist_singles(payload: SpotifyAuditRequest):
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Spotify singles audit failed: {exc}") from exc
+
+
+@app.post("/spotify/artist/audit/main/albums") #main artist albums only
+async def spotify_audit_artist_main_albums(payload: SpotifyAuditRequest):
+    """Run album audit only on releases where the artist is the primary artist."""
+    try:
+        releases = fetch_artist_releases(payload.artist_id)
+        album_entries = [
+            album
+            for album in releases.get("albums", [])
+            if album.get("main_artist")
+        ]
+        album_versions = _collect_album_versions(album_entries, payload.artist_name)
+        return {
+            "artist_name": payload.artist_name,
+            "album_audit": album_versions,
+            "single_audit": [],
+            "total_album_titles": len(album_entries),
+            "total_single_titles": 0,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Spotify main albums audit failed: {exc}") from exc
+
+
+@app.post("/spotify/artist/audit/main/singles")
+async def spotify_audit_artist_main_singles(payload: SpotifyAuditRequest):
+    """Run singles audit only on releases where the artist is the primary artist."""
+    try:
+        releases = fetch_artist_releases(payload.artist_id)
+        single_entries = [
+            single
+            for single in releases.get("singles", [])
+            if single.get("main_artist")
+        ]
+        single_entries = [
+            single for single in releases.get("singles", []) if single.get("main_artist")
+        ]
+
+        for idx, single in enumerate(single_entries, start=1):
+            print(f"[Main singles audit] {idx}. {single.get('name')}")
+        seen = set()
+        single_versions = []
+        for release in single_entries:
+            title = release.get("name")
+            if not title:
+                continue
+            release_id = release.get("id") or release.get("album_id") or release.get("release_date")
+            key = f"{title.strip().lower()}__{release_id or ''}"
+            if key in seen:
+                continue
+            seen.add(key)
+            artist_names = [
+                artist.get("name")
+                for artist in release.get("artists", [])
+                if artist.get("name")
+            ]
+            artist_for_search = artist_names[0] if artist_names else payload.artist_name
+            matches = search_duplicate_tracks(title, artist_for_search, limit=20)
+            if matches:
+                single_versions.append({
+                    "name": title,
+                    "artist": artist_for_search,
+                    "versions": matches,
+                })
+            else:
+                print(f"[Singles audit] no matches for '{title}' (artist: {artist_for_search})")
+                album_matches = search_album_versions(title, artist_for_search, limit=10)
+                if album_matches:
+                    fallback_versions = []
+                    for album in album_matches:
+                        fallback_versions.append({
+                            "track_id": album.get("id"),
+                            "title": album.get("name"),
+                            "explicit": album.get("explicit", False),
+                            "duration_ms": None,
+                            "release_date": album.get("release_date"),
+                            "album": album.get("name"),
+                            "album_id": album.get("id"),
+                            "isrc": album.get("upc", "N/A"),
+                            "url": album.get("external_url") or album.get("url"),
+                            "artists": [artist_for_search],
+                        })
+                    single_versions.append({
+                        "name": title,
+                        "artist": artist_for_search,
+                        "versions": fallback_versions,
+                    })
+
+        return {
+            "artist_name": payload.artist_name,
+            "album_audit": [],
+            "single_audit": single_versions,
+            "total_album_titles": len(releases.get("albums", [])),
+            "total_single_titles": len(single_entries),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Spotify main singles audit failed: {exc}") from exc
 
 
 # CORS (adjust if you serve index.html from another origin)
