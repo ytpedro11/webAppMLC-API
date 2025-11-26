@@ -861,10 +861,10 @@
               <tr>
                 <th>Title</th>
                 <th>Album ID</th>
-                <th>Type</th>
                 <th>Release Date</th>
                 <th>Tracks</th>
                 <th>Explicit</th>
+                <th>Artists</th>
                 <th>Link</th>
                 <th>Label</th>
                 <th>UPC</th>
@@ -910,10 +910,10 @@
           <tr>
             <td>${version.name || "Untitled"}</td>
             <td>${version.id || "—"}</td>
-            <td>${version.album_type || "—"}</td>
             <td>${version.release_date || "—"}</td>
             <td>${version.total_tracks ?? "—"}</td>
             <td>${version.explicit ? "Yes" : "No"}</td>
+            <td>${Array.isArray(version.artists) ? version.artists.join(", ") : version.artist || "—"}</td>
             <td>${
               version.external_url || version.url
                 ? `<a href="${version.external_url || version.url}" target="_blank" rel="noreferrer">Open</a>`

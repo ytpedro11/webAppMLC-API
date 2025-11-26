@@ -14,6 +14,7 @@ from module.filter_upload_csv import router as filter_upload_router
 from module.spotify.webApi.get_artist import search_artists_api
 from module.spotify.webApi.searchALLalbums import fetch_artist_releases
 from module.spotify.webApi.search_album_versions import search_album_versions
+from module.spotify.webApi.search_albums_fallback import search_album_versions_fallback
 from module.spotify.webApi.search_duplicate_tracks import search_duplicate_tracks
 from pydantic import BaseModel
 
@@ -21,6 +22,9 @@ from pydantic import BaseModel
 class SpotifyAuditRequest(BaseModel):
     artist_id: str
     artist_name: str
+
+def remove_apostrophes(text: str) -> str:
+    return text.replace("'", "") if text else ""
 
 
 def _collect_album_versions(entries, default_artist: str):
@@ -269,6 +273,83 @@ async def spotify_audit_artist_main_albums(payload: SpotifyAuditRequest):
         raise HTTPException(status_code=502, detail=f"Spotify main albums audit failed: {exc}") from exc
 
 
+# @app.post("/spotify/artist/audit/main/singles")
+# async def spotify_audit_artist_main_singles(payload: SpotifyAuditRequest):
+#     """Run singles audit only on releases where the artist is the primary artist."""
+#     try:
+#         releases = fetch_artist_releases(payload.artist_id)
+#         single_entries = [
+#             single
+#             for single in releases.get("singles", [])
+#             if single.get("main_artist")
+#         ]
+#         single_entries = [
+#             single for single in releases.get("singles", []) if single.get("main_artist")
+#         ]
+
+#         for idx, single in enumerate(single_entries, start=1):
+#             print(f"[Main singles audit] {idx}. {single.get('name')}")
+#         seen = set()
+#         single_versions = []
+#         for release in single_entries:
+#             title = release.get("name")
+#             if not title:
+#                 continue
+#             release_id = release.get("id") or release.get("album_id") or release.get("release_date")
+#             key = f"{title.strip().lower()}__{release_id or ''}"
+#             if key in seen:
+#                 continue
+#             seen.add(key)
+#             artist_names = [
+#                 artist.get("name")
+#                 for artist in release.get("artists", [])
+#                 if artist.get("name")
+#             ]
+#             artist_for_search = artist_names[0] if artist_names else payload.artist_name
+#             matches = search_album_versions(title, artist_for_search, limit=20)
+#             if matches:
+#                 single_versions.append({
+#                     "name": title,
+#                     "artist": artist_for_search,
+#                     "versions": matches,
+#                 })
+#             else:
+#                 print(f"[Singles audit] no matches for '{title}' (artist: {artist_for_search})")
+#                 # 🔧 Normalize the title by removing apostrophes before fallback search
+#                 normalized_title = remove_apostrophes(title)
+#                 print(f" [Singles audit] trying fallback search for '{normalized_title}'")
+#                 album_matches = search_album_versions_fallback(normalized_title, artist_for_search, limit=10)
+#                 if album_matches:
+#                     fallback_versions = []
+#                     for album in album_matches:
+#                         fallback_versions.append({
+#                             "track_id": album.get("id"),
+#                             "title": album.get("name"),
+#                             "explicit": album.get("explicit", False),
+#                             "duration_ms": None,
+#                             "release_date": album.get("release_date"),
+#                             "album": album.get("name"),
+#                             "album_id": album.get("id"),
+#                             "isrc": album.get("upc", "N/A"),
+#                             "url": album.get("external_url") or album.get("url"),
+#                             "artists": [artist_for_search],
+#                         })
+#                     single_versions.append({
+#                         "name": title,
+#                         "artist": artist_for_search,
+#                         "versions": fallback_versions,
+#                     })
+
+#         return {
+#             "artist_name": payload.artist_name,
+#             "album_audit": [],
+#             "single_audit": single_versions,
+#             "total_album_titles": len(releases.get("albums", [])),
+#             "total_single_titles": len(single_entries),
+#         }
+#     except Exception as exc:
+#         raise HTTPException(status_code=502, detail=f"Spotify main singles audit failed: {exc}") from exc
+
 @app.post("/spotify/artist/audit/main/singles")
 async def spotify_audit_artist_main_singles(payload: SpotifyAuditRequest):
     """Run singles audit only on releases where the artist is the primary artist."""
@@ -311,6 +392,9 @@ async def spotify_audit_artist_main_singles(payload: SpotifyAuditRequest):
                 })
             else:
                 print(f"[Singles audit] no matches for '{title}' (artist: {artist_for_search})")
+                # # 🔧 Normalize the title by removing apostrophes before fallback search
+                # normalized_title = remove_apostrophes(title)
+                # print(f" [Singles audit] trying fallback search for '{normalized_title}'")
                 album_matches = search_album_versions(title, artist_for_search, limit=10)
                 if album_matches:
                     fallback_versions = []

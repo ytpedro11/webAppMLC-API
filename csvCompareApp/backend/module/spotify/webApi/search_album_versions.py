@@ -61,7 +61,8 @@ def search_album_versions(album_name, artist_name, limit=50):
             "name": album["name"],
             "release_date": album["release_date"],
             "total_tracks": album["total_tracks"],
-            "url": album["external_urls"]["spotify"]
+            "url": album["external_urls"]["spotify"],
+            "artists": [a.get("name") for a in album.get("artists", []) if a.get("name")],
         }
         for album in albums
         if album["name"].lower() == album_name.lower()
