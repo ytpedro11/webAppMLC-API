@@ -2,6 +2,31 @@ import requests
 from .auth import get_token, auth_header
 
 
+def get_track_metadata(track_id, headers):
+    """
+    Fetch a single track to retrieve fields (like ISRC) that the album tracks
+    listing does not include.
+    """
+    if not track_id:
+        return {}
+    url = f"https://api.spotify.com/v1/tracks/{track_id}"
+    res = requests.get(url, headers=headers, timeout=10)
+    if res.status_code != 200:
+        return {}
+    data = res.json()
+    return {
+        "isrc": data.get("external_ids", {}).get("isrc"),
+        "url": data.get("external_urls", {}).get("spotify"),
+        "artists": [
+            artist.get("name")
+            for artist in data.get("artists", [])
+            if artist.get("name")
+        ],
+        "duration_ms": data.get("duration_ms"),
+        "explicit": data.get("explicit"),
+    }
+
+
 def get_album_metadata(album_id, headers):
     url = f"https://api.spotify.com/v1/albums/{album_id}"
     res = requests.get(url, headers=headers, timeout=10)
@@ -12,11 +37,43 @@ def get_album_metadata(album_id, headers):
             "label": "N/A",
             "upc": "N/A",
             "copyrights": [],
+            "tracks": [],
         }
 
     data = res.json()
     tracks = data.get("tracks", {}).get("items", [])
     explicit = any(track.get("explicit", False) for track in tracks)
+
+    track_cache = {}
+    track_entries = []
+    for track in tracks:
+        track_id = track.get("id")
+        track_meta = track_cache.get(track_id)
+        if track_meta is None:
+            # Only fetch from /tracks if album data didn't include ISRC
+            if not track.get("external_ids", {}).get("isrc"):
+                track_meta = get_track_metadata(track_id, headers)
+            else:
+                track_meta = {}
+            track_cache[track_id] = track_meta
+
+        track_entries.append({
+            "track_id": track_id,
+            "title": track.get("name"),
+            "explicit": (
+                track.get("explicit", False)
+                if track.get("explicit") is not None
+                else track_meta.get("explicit", False)
+            ),
+            "duration_ms": track.get("duration_ms") or track_meta.get("duration_ms"),
+            "isrc": track.get("external_ids", {}).get("isrc") or track_meta.get("isrc") or "N/A",
+            "url": track.get("external_urls", {}).get("spotify") or track_meta.get("url"),
+            "artists": [
+                artist.get("name")
+                for artist in track.get("artists", [])
+                if artist.get("name")
+            ] or track_meta.get("artists", []),
+        })
 
     return {
         "explicit": explicit,
@@ -24,7 +81,8 @@ def get_album_metadata(album_id, headers):
         "upc": data.get("external_ids", {}).get("upc", "N/A"),
         "copyrights": [
             c.get("text", "") for c in data.get("copyrights", [])
-        ]
+        ],
+        "tracks": track_entries,
     }
 
 

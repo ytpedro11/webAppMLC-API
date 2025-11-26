@@ -496,11 +496,12 @@
     </main>
     <div id="auditModal" class="audit-modal">
       <div class="modal-content">
-        <div class="modal-header">
-          <h3 id="auditTitle">Audit Artist's Albums</h3>
-          <button id="globalFilterBtn" class="audit-filter-btn" style="display:none;">Same Albums Singles</button>
-          <button id="auditClose" aria-label="Close audit results">×</button>
-        </div>
+          <div class="modal-header">
+            <h3 id="auditTitle">Audit Artist's Albums</h3>
+            <button id="isrcFilterBtn" class="audit-filter-btn" style="display:none;">Same ISRC Singles</button>
+            <button id="globalFilterBtn" class="audit-filter-btn" style="display:none;">Same Albums Singles</button>
+            <button id="auditClose" aria-label="Close audit results">×</button>
+          </div>
         <p id="auditStatus"></p>
         <div id="auditBody"></div>
       </div>
@@ -530,10 +531,12 @@
       const auditBody = document.getElementById("auditBody");
       const auditClose = document.getElementById("auditClose");
       const auditTitle = document.getElementById("auditTitle");
+      const isrcFilterBtn = document.getElementById("isrcFilterBtn");
       const globalFilterBtn = document.getElementById("globalFilterBtn");
       const submitBtn = document.getElementById("spotifyBtn");
       const bodyEl = document.body;
       let globalFilterActive = false;
+      let isrcFilterActive = false;
       let currentArtist = null;
 
       discographyBack.addEventListener("click", () => {
@@ -549,6 +552,9 @@
         globalFilterActive = false;
         updateGlobalFilterButton();
         globalFilterBtn.style.display = "none";
+        isrcFilterActive = false;
+        updateIsrcFilterButton();
+        isrcFilterBtn.style.display = "none";
       });
 
       auditAlbumsBtn.addEventListener("click", () => {
@@ -593,7 +599,12 @@
       globalFilterBtn.addEventListener("click", () => {
         globalFilterActive = !globalFilterActive;
         updateGlobalFilterButton();
-        applyGlobalFilter();
+        applySingleFilters();
+      });
+      isrcFilterBtn.addEventListener("click", () => {
+        isrcFilterActive = !isrcFilterActive;
+        updateIsrcFilterButton();
+        applySingleFilters();
       });
 
       form.addEventListener("submit", async (event) => {
@@ -755,7 +766,10 @@
         }
         globalFilterActive = false;
         updateGlobalFilterButton();
-        globalFilterBtn.style.display = target === "singles" ? "inline-flex" : "none";
+        globalFilterBtn.style.display = target.includes("singles") ? "inline-flex" : "none";
+        isrcFilterActive = false;
+        updateIsrcFilterButton();
+        isrcFilterBtn.style.display = target.includes("singles") ? "inline-flex" : "none";
         auditModal.classList.add("open");
         auditStatus.textContent = `Running audit for ${currentArtist.name} (${target})...`;
         auditBody.innerHTML = "";
@@ -778,7 +792,7 @@
           const label = target === "singles" || target === "singles-main" ? "singles" : "albums";
           auditStatus.textContent = `Audit completed for ${data.artist_name}. ${count} ${label} audited.`;
           auditBody.innerHTML = renderAuditResults(data);
-          applyGlobalFilter();
+          applySingleFilters();
         } catch (error) {
           auditStatus.textContent = `❌ ${error.message}`;
         }
@@ -930,9 +944,24 @@
       function updateGlobalFilterButton() {
         globalFilterBtn.textContent = globalFilterActive ? "Show all singles" : "Same Album Singles";
         globalFilterBtn.classList.toggle("active", globalFilterActive);
+        if (globalFilterActive) {
+          globalFilterBtn.style.removeProperty("color");
+        } else {
+          globalFilterBtn.style.color = "#000";
+        }
       }
 
-      function applyGlobalFilter() {
+      function updateIsrcFilterButton() {
+        isrcFilterBtn.textContent = isrcFilterActive ? "Show all singles" : "Same ISRC Singles";
+        isrcFilterBtn.classList.toggle("active", isrcFilterActive);
+        if (isrcFilterActive) {
+          isrcFilterBtn.style.removeProperty("color");
+        } else {
+          isrcFilterBtn.style.color = "#000";
+        }
+      }
+
+      function applySingleFilters() {
         const releaseCards = document.querySelectorAll('.audit-release[data-release]');
         releaseCards.forEach((card) => {
           const table = card.querySelector('table[data-type="single"] tbody');
@@ -942,23 +971,41 @@
           }
 
           const rows = Array.from(table.querySelectorAll("tr"));
-          if (!globalFilterActive) {
+          if (!globalFilterActive && !isrcFilterActive) {
             rows.forEach((row) => (row.style.display = ""));
             card.style.display = "";
             return;
           }
 
-          const counts = {};
-          rows.forEach((row) => {
-            const album = (row.dataset.album || "").toLowerCase();
-            if (!album) return;
-            counts[album] = (counts[album] || 0) + 1;
-          });
+          const albumCounts = {};
+          if (globalFilterActive) {
+            rows.forEach((row) => {
+              const album = (row.dataset.album || "").toLowerCase();
+              if (!album) return;
+              albumCounts[album] = (albumCounts[album] || 0) + 1;
+            });
+          }
+
+          const isrcCounts = {};
+          if (isrcFilterActive) {
+            rows.forEach((row) => {
+              const isrc = (row.dataset.isrc || "").toLowerCase();
+              if (!isrc) return;
+              isrcCounts[isrc] = (isrcCounts[isrc] || 0) + 1;
+            });
+          }
 
           let hasVisible = false;
           rows.forEach((row) => {
-            const album = (row.dataset.album || "").toLowerCase();
-            const show = album && counts[album] > 1;
+            let show = true;
+            if (globalFilterActive) {
+              const album = (row.dataset.album || "").toLowerCase();
+              show = show && album && albumCounts[album] > 1;
+            }
+            if (isrcFilterActive) {
+              const isrc = (row.dataset.isrc || "").toLowerCase();
+              show = show && isrc && isrcCounts[isrc] > 1;
+            }
             row.style.display = show ? "" : "none";
             if (show) hasVisible = true;
           });
