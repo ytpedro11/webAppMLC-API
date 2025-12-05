@@ -1,6 +1,7 @@
 import requests
 
 from .auth import get_token, auth_header
+from .search_album_versions import get_album_metadata
 
 
 def search_duplicate_tracks(track_name: str, artist_name: str, limit=20) -> list:
@@ -26,6 +27,7 @@ def search_duplicate_tracks(track_name: str, artist_name: str, limit=20) -> list
 
     tracks = payload.get("tracks", {}).get("items", [])
     duplicates = []
+    album_meta_cache = {}
 
     for item in tracks:
         # Match on exact title (case-insensitive)
@@ -41,6 +43,12 @@ def search_duplicate_tracks(track_name: str, artist_name: str, limit=20) -> list
             continue
 
         album = item.get("album", {})
+        album_id = album.get("id")
+        album_meta = {}
+        if album_id:
+            if album_id not in album_meta_cache:
+                album_meta_cache[album_id] = get_album_metadata(album_id, headers)
+            album_meta = album_meta_cache.get(album_id) or {}
         duplicates.append({
             "track_id": item["id"],
             "title": item["name"],
@@ -48,10 +56,13 @@ def search_duplicate_tracks(track_name: str, artist_name: str, limit=20) -> list
             "duration_ms": item.get("duration_ms"),
             "release_date": album.get("release_date"),
             "album": album.get("name"),
-            "album_id": album.get("id"),
+            "album_id": album_id,
             "isrc": item.get("external_ids", {}).get("isrc", "N/A"),
             "url": item.get("external_urls", {}).get("spotify"),
-            "artists": [a["name"] for a in item.get("artists", [])]
+            "artists": [a["name"] for a in item.get("artists", [])],
+            "label": album_meta.get("label") or "N/A",
+            "upc": album_meta.get("upc") or "N/A",
+            "copyrights": album_meta.get("copyrights") or [],
         })
 
     return duplicates

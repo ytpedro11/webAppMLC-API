@@ -869,6 +869,9 @@
                 <th>Album</th>
                 <th>Release Date</th>
                 <th>Explicit</th>
+                <th>Label</th>
+                <th>UPC</th>
+                <th>Copyright</th>
                 <th>Link</th>
               </tr>`
           : `
@@ -914,6 +917,13 @@
             <td>${version.album || "—"}</td>
             <td>${version.release_date || "—"}</td>
             <td>${version.explicit ? "Yes" : "No"}</td>
+            <td>${version.label || "—"}</td>
+            <td>${version.upc || "—"}</td>
+            <td>${
+              Array.isArray(version.copyrights)
+                ? version.copyrights.join("<br>")
+                : version.copyright || "—"
+            }</td>
             <td>${version.url ? `<a href="${version.url}" target="_blank" rel="noreferrer">Open</a>` : "—"}</td>
           </tr>
         `;

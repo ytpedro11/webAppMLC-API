@@ -70,6 +70,9 @@ def _album_matches_to_track_versions(album_matches, release_title: str, default_
         release_date = album.get("release_date")
         album_url = album.get("url")
         fallback_isrc = album.get("upc", "N/A")
+        label = album.get("label") or "N/A"
+        upc = album.get("upc") or "N/A"
+        copyrights = album.get("copyrights") or []
         track_candidates = album.get("tracks") or []
 
         matched_tracks = [
@@ -91,6 +94,9 @@ def _album_matches_to_track_versions(album_matches, release_title: str, default_
                 "isrc": track.get("isrc") or fallback_isrc,
                 "url": track.get("url") or album_url,
                 "artists": track.get("artists") or album.get("artists") or [default_artist],
+                "label": label,
+                "upc": upc,
+                "copyrights": copyrights,
             })
     return versions
 
