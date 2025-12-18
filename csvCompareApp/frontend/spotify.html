@@ -485,10 +485,11 @@
           </div>
           <div class="discography-actions">
             <button id="discographyBack" class="back-btn">← Back to search</button>
-            <button id="auditAlbumsBtn" class="audit-btn" disabled>Audit Artist's Albums</button>
+            <button id="auditAlbumsBtn" class="audit-btn" disabled>Audit Artist Albums</button>
             <button id="auditAlbumsMainBtn" class="audit-btn" disabled>Audit Main Artist Albums</button>
-            <button id="auditSinglesBtn" class="audit-btn" disabled>Audit Artist's Singles</button>
-            <button id="auditSinglesMainBtn" class="audit-btn" disabled>Audit Main Artist Singles</button>
+            <button id="auditSinglesBtn" class="audit-btn" disabled>Audit Artist Singles and EPs</button>
+            <button id="auditSinglesMainBtn" class="audit-btn" disabled>Audit Main Artist Singles and EPs</button>
+            <button id="auditTracksMainBtn" class="audit-btn" disabled>Audit Artist Main and Featured Tracks</button>
           </div>
         </div>
         <div id="discographyContent"></div>
@@ -526,6 +527,7 @@
       const auditAlbumsMainBtn = document.getElementById("auditAlbumsMainBtn");
       const auditSinglesBtn = document.getElementById("auditSinglesBtn");
       const auditSinglesMainBtn = document.getElementById("auditSinglesMainBtn");
+      const auditTracksMainBtn = document.getElementById("auditTracksMainBtn");
       const auditModal = document.getElementById("auditModal");
       const auditStatus = document.getElementById("auditStatus");
       const auditBody = document.getElementById("auditBody");
@@ -549,6 +551,7 @@
         auditAlbumsMainBtn.disabled = true;
         auditSinglesBtn.disabled = true;
         auditSinglesMainBtn.disabled = true;
+        auditTracksMainBtn.disabled = true;
         globalFilterActive = false;
         updateGlobalFilterButton();
         globalFilterBtn.style.display = "none";
@@ -587,6 +590,14 @@
           return;
         }
         runArtistAudit("singles-main");
+      });
+
+      auditTracksMainBtn.addEventListener("click", () => {
+        if (!currentArtist) {
+          alert("Select an artist before running the audit.");
+          return;
+        }
+        runArtistAudit("tracks-main");
       });
 
       const closeAuditModal = () => {
@@ -716,6 +727,7 @@
         currentArtist = artist;
         auditAlbumsBtn.disabled = true;
         auditSinglesBtn.disabled = true;
+        auditTracksMainBtn.disabled = true;
         bodyEl.classList.add("show-discography");
         document.getElementById("searchView").style.display = "none";
         discographyTitle.textContent = artist.name || "Selected Artist";
@@ -739,6 +751,7 @@
           const hasSingles = !!(data.singles?.length);
           auditSinglesBtn.disabled = !hasSingles;
           auditSinglesMainBtn.disabled = !hasSingles;
+          auditTracksMainBtn.disabled = !hasSingles;
           discographyView.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (error) {
           discographyStatus.textContent = `❌ ${error.message}`;
@@ -746,6 +759,7 @@
           auditAlbumsMainBtn.disabled = true;
           auditSinglesBtn.disabled = true;
           auditSinglesMainBtn.disabled = true;
+          auditTracksMainBtn.disabled = true;
         }
       }
 
@@ -755,21 +769,26 @@
         if (target === "singles") endpoint = "/spotify/artist/audit/singles";
         else if (target === "albums-main") endpoint = "/spotify/artist/audit/main/albums";
         else if (target === "singles-main") endpoint = "/spotify/artist/audit/main/singles";
+        else if (target === "tracks-main") endpoint = "/spotify/artist/audit/main/tracks";
+
         if (target === "singles") {
           auditTitle.textContent = "Audit Artist's Singles";
         } else if (target === "singles-main") {
           auditTitle.textContent = "Audit Main Artist's Singles";
+        } else if (target === "tracks-main") {
+          auditTitle.textContent = "Audit Main Artist Tracks";
         } else if (target === "albums-main") {
           auditTitle.textContent = "Audit Main Artist's Albums";
         } else {
           auditTitle.textContent = "Audit Artist's Albums";
         }
+        const isSingleTarget = target.includes("singles") || target.includes("tracks");
         globalFilterActive = false;
         updateGlobalFilterButton();
-        globalFilterBtn.style.display = target.includes("singles") ? "inline-flex" : "none";
+        globalFilterBtn.style.display = isSingleTarget ? "inline-flex" : "none";
         isrcFilterActive = false;
         updateIsrcFilterButton();
-        isrcFilterBtn.style.display = target.includes("singles") ? "inline-flex" : "none";
+        isrcFilterBtn.style.display = isSingleTarget ? "inline-flex" : "none";
         auditModal.classList.add("open");
         auditStatus.textContent = `Running audit for ${currentArtist.name} (${target})...`;
         auditBody.innerHTML = "";
@@ -786,10 +805,8 @@
           if (!res.ok || data.detail || data.error) {
             throw new Error(data.detail || data.error || "Audit failed");
           }
-          const count = target === "singles" || target === "singles-main"
-            ? data.total_single_titles
-            : data.total_album_titles;
-          const label = target === "singles" || target === "singles-main" ? "singles" : "albums";
+          const count = isSingleTarget ? data.total_single_titles : data.total_album_titles;
+          const label = isSingleTarget ? "singles" : "albums";
           auditStatus.textContent = `Audit completed for ${data.artist_name}. ${count} ${label} audited.`;
           auditBody.innerHTML = renderAuditResults(data);
           applySingleFilters();
